@@ -2,6 +2,7 @@ const { z } = require("zod");
 const UNITS = require("../constants/units");
 
 const { objectId } = require("./common");
+const { sanitizeHtml } = require("../utils/sanitizeHtml");
 
 // All product fields in one place.
 // IMPORTANT: no .default() here. Defaults live in the Mongoose model.
@@ -9,7 +10,11 @@ const { objectId } = require("./common");
 // the admin didn't send (e.g. stock back to 0).
 const productFields = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
-  description: z.string().trim().optional(),
+  description: z
+    .string()
+    .max(50000, "Description is too long")
+    .transform((v) => sanitizeHtml(v))
+    .optional(),
   category: objectId,
   brand: z.string().trim().optional(),
   sku: z.string().trim().optional(),

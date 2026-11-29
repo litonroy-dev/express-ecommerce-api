@@ -49,8 +49,8 @@ app.use("/uploads", express.static(UPLOAD_ROOT, { maxAge: "7d" }));
 app.use(globalLimiter);
 
 // Read JSON from the request body -> available as req.body.
-// 10kb limit: nobody needs to send a 50MB JSON to this API.
-app.use(express.json({ limit: "10kb" }));
+// 100kb limit: allows rich-text product descriptions while protecting against huge payloads.
+app.use(express.json({ limit: "100kb" }));
 
 // Read cookies from the request -> available as req.cookies
 app.use(cookieParser());

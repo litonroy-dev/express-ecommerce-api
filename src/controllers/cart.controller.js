@@ -1,6 +1,6 @@
 const Cart = require("../models/Cart");
 const Product = require("../models/Product");
-const { addToCartSchema, updateCartItemSchema } = require("../validators/cart.validator");
+const { addToCartSchema, updateCartItemSchema, mergeCartSchema } = require("../validators/cart.validator");
 const sendValidationError = require("../utils/sendValidationError");
 const { visibleToCustomers, isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2, round3, quantityError } = require("../utils/quantity");
@@ -50,6 +50,8 @@ const sendCart = async (res, cart) => {
       price: product.price,
       originalPrice: product.originalPrice ?? null,
       quantity: item.quantity,
+      stock: product.stock,
+      minOrderQty: product.minOrderQty,
       lineTotal,
       available: true,
       // Stock may have dropped since the item was added. Frontend can show this warning.
@@ -150,6 +152,40 @@ exports.removeItem = async (req, res) => {
 exports.clearCart = async (req, res) => {
   const cart = await getOrCreateCart(req.user._id);
   cart.items = [];
+  await cart.save();
+
+  await sendCart(res, cart);
+};
+
+// POST /api/cart/merge   body: { items: [{ productId, quantity }] }
+// Called right after login: the browser's guest cart is merged into the saved cart.
+// Rules: for a product in both carts the BIGGER quantity wins (not the sum), so a repeated
+// call (page reload, double request) never inflates the cart. Quantities are clamped to the
+// stock instead of failing, and products that are unavailable or sold out are skipped.
+exports.mergeCart = async (req, res) => {
+  const result = mergeCartSchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+
+  // The same product may appear twice in the guest cart: keep the biggest quantity
+  const wanted = new Map();
+  for (const { productId, quantity } of result.data.items) {
+    wanted.set(productId, Math.max(wanted.get(productId) ?? 0, quantity));
+  }
+
+  const products = await Product.find({ _id: { $in: [...wanted.keys()] }, ...visibleToCustomers() });
+  const cart = await getOrCreateCart(req.user._id);
+
+  for (const product of products) {
+    if (product.stock <= 0) continue;
+    const existing = cart.items.find((i) => i.product.equals(product._id));
+
+    let quantity = Math.max(wanted.get(product._id.toString()), existing?.quantity ?? 0);
+    quantity = round3(Math.min(Math.max(quantity, product.minOrderQty), product.stock));
+    if (quantityError(product, quantity)) continue;
+
+    if (existing) existing.quantity = quantity;
+    else cart.items.push({ product: product._id, quantity });
+  }
   await cart.save();
 
   await sendCart(res, cart);

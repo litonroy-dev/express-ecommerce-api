@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "dev": "node --watch --env-file=.env src/server.js",
-    "make-admin": "node --env-file=.env scripts/makeAdmin.js"
+    "make-admin": "node --env-file=.env scripts/makeAdmin.js",
+    "fix-units": "node --env-file=.env scripts/fixUnits.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

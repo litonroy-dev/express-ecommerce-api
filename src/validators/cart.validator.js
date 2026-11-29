@@ -13,4 +13,11 @@ const updateCartItemSchema = z.object({
   quantity: z.number("Quantity must be a number").positive("Quantity must be more than 0"),
 });
 
-module.exports = { addToCartSchema, updateCartItemSchema };
+// Body of POST /api/cart/merge (guest cart from the browser, merged after login)
+const mergeCartSchema = z.object({
+  items: z
+    .array(addToCartSchema)
+    .max(50, "Too many items"),
+});
+
+module.exports = { addToCartSchema, updateCartItemSchema, mergeCartSchema };

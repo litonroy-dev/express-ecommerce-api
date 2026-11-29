@@ -5,6 +5,7 @@ const {
   updateItem,
   removeItem,
   clearCart,
+  mergeCart,
 } = require("../controllers/cart.controller");
 const { protect } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -16,6 +17,7 @@ router.use(protect);
 router.get("/", getCart);
 router.delete("/", clearCart);
 
+router.post("/merge", mergeCart); // guest cart -> saved cart, after login
 router.post("/items", addItem);
 router.patch("/items/:id", validateObjectId, updateItem); // :id = product id
 router.delete("/items/:id", validateObjectId, removeItem);
