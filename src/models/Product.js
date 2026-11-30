@@ -1,6 +1,19 @@
 const mongoose = require("mongoose");
 const UNITS = require("../constants/units");
 
+// A size/pack of the product, e.g. "500 g", "1 kg", "2 kg". Each has its own price and stock.
+// Mongoose gives every variant its own _id, which the cart and orders use to point at it.
+const variantSchema = new mongoose.Schema({
+  label: { type: String, required: true, trim: true }, // shown on the button: "500 gm"
+  sku: { type: String, uppercase: true, trim: true },
+  price: { type: Number, required: true, min: 0 },
+  originalPrice: { type: Number, min: 0 }, // optional crossed-out price
+  stock: { type: Number, default: 0, min: 0 },
+  unitSize: { type: Number, min: 0 }, // e.g. 500 (with the product unit "g")
+  minOrderQty: { type: Number, min: 0 }, // falls back to the product's minOrderQty
+  isActive: { type: Boolean, default: true },
+});
+
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -24,6 +37,12 @@ const productSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     // Optional old price, shown crossed out. Only set it when the product is on discount.
     originalPrice: { type: Number, min: 0 },
+
+    // ---- Variants (optional) ----
+    // When there are variants, the customer must choose one. The top-level price/originalPrice
+    // /stock are then calculated automatically (see the pre-validate hook below):
+    // price = the cheapest active variant ("From 120"), stock = total of all variants.
+    variants: { type: [variantSchema], default: [] },
 
     // ---- How it is sold ----
     // Example: unit "g" + unitSize 500 -> "500 g pack".
@@ -61,7 +80,31 @@ const productSchema = new mongoose.Schema(
   {
     timestamps: true,
     // Include virtual fields (like discountPercent) when we send the product as JSON
-    toJSON: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+      // A product WITHOUT variants still gets one "default variant" in the JSON, built from
+      // its own price/stock, so the frontend can treat every product the same way.
+      // Its _id is null: the cart then needs no variantId for it.
+      transform: (doc, ret) => {
+        if (!ret.variants || ret.variants.length === 0) {
+          ret.variants = [
+            {
+              _id: null,
+              isDefault: true,
+              label: ret.unitSize && ret.unitSize !== 1 ? `${ret.unitSize} ${ret.unit}` : `1 ${ret.unit}`,
+              sku: ret.sku,
+              price: ret.price,
+              originalPrice: ret.originalPrice ?? null,
+              stock: ret.stock,
+              unitSize: ret.unitSize,
+              minOrderQty: ret.minOrderQty,
+              isActive: true,
+            },
+          ];
+        }
+        return ret;
+      },
+    },
   }
 );
 
@@ -74,7 +117,26 @@ productSchema.virtual("discountPercent").get(function () {
 
 // Virtual: is the product available to buy right now?
 productSchema.virtual("inStock").get(function () {
+  if (this.variants?.length > 0) {
+    return this.variants.some(
+      (v) => v.isActive !== false && v.stock >= (v.minOrderQty ?? this.minOrderQty)
+    );
+  }
   return this.stock >= this.minOrderQty;
+});
+
+// Keeps the top-level fields in sync with the variants, so filtering, sorting, the home
+// page and the admin stock filters keep working without knowing about variants.
+productSchema.pre("validate", function () {
+  if (!this.variants || this.variants.length === 0) return;
+
+  const active = this.variants.filter((v) => v.isActive !== false);
+  const cheapest = (active.length ? active : this.variants).reduce((a, b) =>
+    b.price < a.price ? b : a
+  );
+  this.price = cheapest.price;
+  this.originalPrice = cheapest.originalPrice;
+  this.stock = this.variants.reduce((sum, v) => sum + (v.isActive === false ? 0 : v.stock), 0);
 });
 
 // Indexes make filtering and sorting fast when there are many products.

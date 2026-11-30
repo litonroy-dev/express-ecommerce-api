@@ -1,7 +1,6 @@
 const Coupon = require("../models/Coupon");
 const Order = require("../models/Order");
 const { round2 } = require("./quantity");
-const { SHIPPING_FEE, FREE_SHIPPING_OVER } = require("../constants/order");
 
 // The part of the cart the coupon applies to.
 // No product list on the coupon = the whole cart. Otherwise only the listed products count.
@@ -66,10 +65,32 @@ exports.calculateDiscount = (coupon, subtotal) => {
 // ONE place that does the money math, used by both the coupon preview and checkout,
 // so the customer always sees the same total in both.
 // Free shipping is checked AFTER the discount.
-exports.calculateTotals = (subtotal, discount) => {
+// "settings" = the shop settings (shipping fee, free-shipping limit, tax) set by the admin.
+// Tax: "inclusive" prices already contain it (we only report the amount);
+// otherwise it is added on top of the discounted subtotal.
+exports.calculateTotals = (subtotal, discount, settings) => {
+  const { shipping, tax: taxSettings } = settings;
   const afterDiscount = round2(subtotal - discount);
-  const shippingFee = afterDiscount >= FREE_SHIPPING_OVER ? 0 : SHIPPING_FEE;
-  return { subtotal, discount, shippingFee, total: round2(afterDiscount + shippingFee) };
+
+  const freeShipping = shipping.freeShippingOver > 0 && afterDiscount >= shipping.freeShippingOver;
+  const shippingFee = freeShipping ? 0 : shipping.fee;
+
+  let tax = 0;
+  if (taxSettings.enabled && taxSettings.ratePercent > 0) {
+    tax = taxSettings.inclusive
+      ? round2(afterDiscount - afterDiscount / (1 + taxSettings.ratePercent / 100))
+      : round2((afterDiscount * taxSettings.ratePercent) / 100);
+  }
+  const addedTax = taxSettings.enabled && !taxSettings.inclusive ? tax : 0;
+
+  return {
+    subtotal,
+    discount,
+    tax,
+    taxInclusive: taxSettings.inclusive,
+    shippingFee,
+    total: round2(afterDiscount + addedTax + shippingFee),
+  };
 };
 
 // Gives one use back (when an order is cancelled or checkout fails halfway)

@@ -6,6 +6,9 @@ const mongoose = require("mongoose");
 const cartItemSchema = new mongoose.Schema(
   {
     product: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+    // Which variant (500 g / 1 kg ...) was chosen. null = product has no variants.
+    // The same product with two different variants = two separate cart lines.
+    variant: { type: mongoose.Schema.Types.ObjectId, default: null },
     // Decimal allowed because loose items are sold by weight (0.5 kg)
     quantity: { type: Number, required: true, min: 0 },
   },

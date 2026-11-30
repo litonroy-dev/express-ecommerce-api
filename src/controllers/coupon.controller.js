@@ -10,6 +10,7 @@ const {
 const sendValidationError = require("../utils/sendValidationError");
 const { isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2 } = require("../utils/quantity");
+const { getSettings } = require("../utils/settings");
 const { getCouponError, getEligibleSubtotal, calculateDiscount, calculateTotals } = require("../utils/coupon");
 
 // Rules that involve several fields, so they are checked on the FINAL coupon
@@ -69,7 +70,7 @@ exports.validateCoupon = async (req, res) => {
       value: coupon.value,
       appliesToAllProducts: coupon.products.length === 0,
     },
-    ...calculateTotals(subtotal, discount), // subtotal, discount, shippingFee, total
+    ...calculateTotals(subtotal, discount, await getSettings()), // subtotal, discount, tax, shippingFee, total
   });
 };
 

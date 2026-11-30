@@ -23,6 +23,7 @@ const {
   deleteBanner,
   uploadBannerImage,
 } = require("../controllers/banner.controller");
+const { getAdminSettings, updateSettings } = require("../controllers/settings.controller");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -45,6 +46,9 @@ router.get("/coupons", listCoupons);
 router.post("/coupons", createCoupon);
 router.patch("/coupons/:id", validateObjectId, updateCoupon);
 router.delete("/coupons/:id", validateObjectId, deleteCoupon);
+
+router.get("/settings", getAdminSettings);
+router.patch("/settings", updateSettings);
 
 router.get("/banners", listAllBanners);
 router.post("/banners/image", uploadBannerImageMiddleware, uploadBannerImage);

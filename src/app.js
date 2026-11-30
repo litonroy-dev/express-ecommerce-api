@@ -15,6 +15,7 @@ const couponRoutes = require("./routes/coupon.routes");
 const addressRoutes = require("./routes/address.routes");
 const reviewRoutes = require("./routes/review.routes");
 const homeRoutes = require("./routes/home.routes");
+const settingsRoutes = require("./routes/settings.routes");
 
 const app = express();
 
@@ -84,6 +85,9 @@ app.use("/api/addresses", addressRoutes);
 
 // Every route in review.routes.js starts with /api/reviews
 app.use("/api/reviews", reviewRoutes);
+
+// GET /api/settings (public shop settings)
+app.use("/api/settings", settingsRoutes);
 
 // GET /api/home and GET /api/banners (public home page data)
 app.use("/api", homeRoutes);

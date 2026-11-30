@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const mongoose = require("mongoose");
 const Order = require("../models/Order");
 const Cart = require("../models/Cart");
 const Product = require("../models/Product");
@@ -13,7 +14,9 @@ const {
 const sendValidationError = require("../utils/sendValidationError");
 const { isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2, quantityError } = require("../utils/quantity");
-const { STATUS_FLOW, CUSTOMER_CANCELLABLE, SHIPPING_FEE, FREE_SHIPPING_OVER } = require("../constants/order");
+const { STATUS_FLOW, CUSTOMER_CANCELLABLE } = require("../constants/order");
+const { getSettings } = require("../utils/settings");
+const { getSellable } = require("../utils/variant");
 const {
   getCouponError,
   getEligibleSubtotal,
@@ -28,14 +31,82 @@ const makeOrderNumber = () => {
   return `ORD-${date}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 };
 
+// Stock of a product with variants lives in each variant, and the product's own "stock" is
+// the total of them (see the Product model). So both numbers change together.
+const stockFilter = (item) => (item.variant ? { "variants._id": item.variant } : {});
+const stockUpdate = (item, amount) =>
+  item.variant
+    ? { $inc: { "variants.$[v].stock": amount, stock: amount } }
+    : { $inc: { stock: amount } };
+const arrayFilters = (item) =>
+  item.variant ? [{ "v._id": new mongoose.Types.ObjectId(item.variant) }] : undefined;
+
 // Give stock back to the products. Used when an order is cancelled or fails halfway.
 // bulkWrite sends all updates to MongoDB in ONE request.
 const restockItems = (items) =>
   Product.bulkWrite(
     items.map((item) => ({
-      updateOne: { filter: { _id: item.product }, update: { $inc: { stock: item.quantity } } },
+      updateOne: {
+        filter: { _id: item.product, ...stockFilter(item) },
+        update: stockUpdate(item, item.quantity),
+        arrayFilters: arrayFilters(item),
+      },
     }))
   );
+
+// Takes stock for one order line. ONE atomic operation: the check "enough stock" and the
+// subtraction happen together. Returns false when the stock was not enough.
+const reserveItem = async (item) => {
+  const filter = item.variant
+    ? { _id: item.product, variants: { $elemMatch: { _id: item.variant, stock: { $gte: item.quantity } } } }
+    : { _id: item.product, stock: { $gte: item.quantity } };
+
+  const update = await Product.updateOne(filter, stockUpdate(item, -item.quantity), {
+    arrayFilters: arrayFilters(item),
+  });
+  return update.modifiedCount > 0;
+};
+
+// Turns the cart into order lines using the CURRENT product data (price, variant, stock).
+// Problems are collected (not thrown) so the customer can fix them all at once.
+const buildOrderLines = (cart, productById) => {
+  const problems = [];
+  const lines = [];
+
+  for (const item of cart.items) {
+    const product = productById.get(item.product.toString());
+
+    if (!product || !isVisibleToCustomers(product)) {
+      problems.push({ productId: item.product, message: "This product is no longer available" });
+      continue;
+    }
+    const { sellable, error: variantError } = getSellable(product, item.variant);
+    if (variantError) {
+      problems.push({ productId: product._id, name: product.name, message: variantError });
+      continue;
+    }
+    const error = quantityError(sellable, item.quantity);
+    if (error) {
+      problems.push({ productId: product._id, name: product.name, message: error });
+      continue;
+    }
+
+    lines.push({
+      product: product._id,
+      variant: sellable.variantId,
+      variantLabel: sellable.label ?? undefined,
+      name: product.name,
+      slug: product.slug,
+      image: product.images[0],
+      unit: product.unit,
+      unitSize: sellable.unitSize,
+      price: sellable.price, // frozen price, taken from the DB (never from the client)
+      quantity: item.quantity,
+      lineTotal: round2(sellable.price * item.quantity),
+    });
+  }
+  return { lines, problems };
+};
 
 // Pagination helper: builds the same { page, limit, total, totalPages } object everywhere
 const paginationInfo = (page, limit, total) => ({
@@ -49,6 +120,14 @@ const paginationInfo = (page, limit, total) => ({
 exports.createOrder = async (req, res) => {
   const result = createOrderSchema.safeParse(req.body);
   if (!result.success) return sendValidationError(res, result.error);
+
+  const settings = await getSettings();
+  if (settings.maintenance.enabled) {
+    return res.status(503).json({ success: false, message: settings.maintenance.message });
+  }
+  if (!settings.order.paymentMethods.includes(result.data.paymentMethod)) {
+    return res.status(400).json({ success: false, message: "This payment method is not available" });
+  }
 
   // Step 0: where to deliver. Either typed in, or a saved address (must be MINE).
   let shippingAddress = result.data.shippingAddress;
@@ -74,34 +153,7 @@ exports.createOrder = async (req, res) => {
 
   // Step 3: check every item and build the order lines.
   // We collect ALL problems first so the customer can fix them in one go.
-  const problems = [];
-  const orderItems = [];
-
-  for (const item of cart.items) {
-    const product = productById.get(item.product.toString());
-
-    if (!product || !isVisibleToCustomers(product)) {
-      problems.push({ productId: item.product, message: "This product is no longer available" });
-      continue;
-    }
-    const error = quantityError(product, item.quantity);
-    if (error) {
-      problems.push({ productId: product._id, name: product.name, message: error });
-      continue;
-    }
-
-    orderItems.push({
-      product: product._id,
-      name: product.name,
-      slug: product.slug,
-      image: product.images[0],
-      unit: product.unit,
-      unitSize: product.unitSize,
-      price: product.price, // frozen price, taken from the DB (never from the client)
-      quantity: item.quantity,
-      lineTotal: round2(product.price * item.quantity),
-    });
-  }
+  const { lines: orderItems, problems } = buildOrderLines(cart, productById);
 
   if (problems.length > 0) {
     return res.status(409).json({
@@ -113,6 +165,13 @@ exports.createOrder = async (req, res) => {
 
   // Step 4: coupon (optional) and money
   const subtotal = round2(orderItems.reduce((sum, item) => sum + item.lineTotal, 0));
+
+  if (subtotal < settings.order.minOrderAmount) {
+    return res.status(400).json({
+      success: false,
+      message: `Minimum order amount is ${settings.order.minOrderAmount}`,
+    });
+  }
 
   let coupon = null;
   let discount = 0;
@@ -127,21 +186,15 @@ exports.createOrder = async (req, res) => {
     discount = calculateDiscount(coupon, eligibleSubtotal);
   }
 
-  // subtotal - discount + shipping fee (the same math as the coupon preview)
-  const { shippingFee, total } = calculateTotals(subtotal, discount);
+  // subtotal - discount (+ tax) + shipping fee (the same math as the coupon preview)
+  const { shippingFee, tax, taxInclusive, total } = calculateTotals(subtotal, discount, settings);
 
   // Step 5: reduce the stock.
-  // The filter { stock: { $gte: quantity } } and the $inc happen as ONE atomic operation.
+  // reserveItem() checks and subtracts in ONE atomic operation.
   // If two customers buy the last item at the same time, only one of them succeeds.
-  // modifiedCount 0 means the stock was not enough (someone else got it first).
   const reserved = [];
   for (const item of orderItems) {
-    const update = await Product.updateOne(
-      { _id: item.product, stock: { $gte: item.quantity } },
-      { $inc: { stock: -item.quantity } }
-    );
-
-    if (update.modifiedCount === 0) {
+    if (!(await reserveItem(item))) {
       await restockItems(reserved); // undo the items we already took
       return res.status(409).json({
         success: false,
@@ -187,6 +240,8 @@ exports.createOrder = async (req, res) => {
       subtotal,
       couponCode: coupon?.code,
       discount,
+      tax,
+      taxInclusive,
       shippingFee,
       total,
     });
@@ -220,31 +275,7 @@ exports.previewOrder = async (req, res) => {
   const products = await Product.find({ _id: { $in: cart.items.map((i) => i.product) } });
   const productById = new Map(products.map((p) => [p._id.toString(), p]));
 
-  const problems = [];
-  const items = [];
-  for (const item of cart.items) {
-    const product = productById.get(item.product.toString());
-    if (!product || !isVisibleToCustomers(product)) {
-      problems.push({ productId: item.product, message: "This product is no longer available" });
-      continue;
-    }
-    const error = quantityError(product, item.quantity);
-    if (error) {
-      problems.push({ productId: product._id, name: product.name, message: error });
-      continue;
-    }
-    items.push({
-      product: product._id,
-      name: product.name,
-      slug: product.slug,
-      image: product.images[0],
-      unit: product.unit,
-      unitSize: product.unitSize,
-      price: product.price,
-      quantity: item.quantity,
-      lineTotal: round2(product.price * item.quantity),
-    });
-  }
+  const { lines: items, problems } = buildOrderLines(cart, productById);
 
   const subtotal = round2(items.reduce((sum, i) => sum + i.lineTotal, 0));
 
@@ -257,18 +288,26 @@ exports.previewOrder = async (req, res) => {
     if (!couponError) discount = calculateDiscount(coupon, eligibleSubtotal);
   }
 
-  const totals = calculateTotals(subtotal, discount);
+  const settings = await getSettings();
+  const totals = calculateTotals(subtotal, discount, settings);
+
+  // Things that stop checkout, shown with the totals so the page can explain them
+  if (settings.maintenance.enabled) problems.push({ message: settings.maintenance.message });
+  if (subtotal < settings.order.minOrderAmount) {
+    problems.push({ message: `Minimum order amount is ${settings.order.minOrderAmount}` });
+  }
 
   res.json({
     success: true,
     preview: {
       items,
-      ...totals, // subtotal, discount, shippingFee, total
+      ...totals, // subtotal, discount, tax, taxInclusive, shippingFee, total
       couponCode: result.data.couponCode && !couponError ? result.data.couponCode : null,
       couponError,
       // so the page can show "Add 250 more for free delivery"
-      freeShippingOver: FREE_SHIPPING_OVER,
-      standardShippingFee: SHIPPING_FEE,
+      freeShippingOver: settings.shipping.freeShippingOver,
+      standardShippingFee: settings.shipping.fee,
+      minOrderAmount: settings.order.minOrderAmount,
       problems,
       canCheckout: items.length > 0 && problems.length === 0,
     },

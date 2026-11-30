@@ -8,6 +8,9 @@ const { ORDER_STATUSES, PAYMENT_METHODS } = require("../constants/order");
 const orderItemSchema = new mongoose.Schema(
   {
     product: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+    // Chosen variant (e.g. "500 gm"), copied like the other fields. null = no variants.
+    variant: { type: mongoose.Schema.Types.ObjectId, default: null },
+    variantLabel: { type: String },
     name: { type: String, required: true },
     slug: { type: String },
     image: { type: String },
@@ -47,8 +50,12 @@ const orderSchema = new mongoose.Schema(
     // The coupon code that was used (copied, like the items) and the money it saved
     couponCode: { type: String },
     discount: { type: Number, default: 0 },
+    // Tax amount (from the shop settings at order time). Added to the total only when
+    // taxInclusive is false; otherwise it is already inside the prices.
+    tax: { type: Number, default: 0 },
+    taxInclusive: { type: Boolean, default: true },
     shippingFee: { type: Number, required: true },
-    total: { type: Number, required: true }, // subtotal - discount + shippingFee
+    total: { type: Number, required: true }, // subtotal - discount (+ tax) + shippingFee
 
     paymentMethod: { type: String, enum: PAYMENT_METHODS, default: "cod" },
     paymentStatus: { type: String, enum: ["pending", "paid"], default: "pending" },
