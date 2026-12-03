@@ -5,6 +5,9 @@ const Order = require("../models/Order");
 const { visibleToCustomers } = require("../utils/productVisibility");
 const { withDeals } = require("../utils/flashDeal");
 const { getLiveDeals } = require("./flashDeal.controller");
+const { getSettings } = require("../utils/settings");
+const Review = require("../models/Review");
+const ManualReview = require("../models/ManualReview");
 
 const SECTION_SIZE = 8; // products per home page section
 const BEST_SELLING_DAYS = 30;
@@ -47,7 +50,18 @@ exports.getHome = async (req, res) => {
   // things nobody can buy.
   const shelf = { stock: { $gt: 0 }, ...visibleToCustomers() };
 
-  const [banners, categories, featured, newArrivals, deals, bestSelling, liveDeals] = await Promise.all([
+  const [
+    allBanners,
+    categories,
+    featured,
+    newArrivals,
+    deals,
+    bestSelling,
+    liveDeals,
+    settings,
+    productReviews,
+    manualReviews,
+  ] = await Promise.all([
     Banner.find({ isActive: true }).sort({ sortOrder: 1, createdAt: -1 }),
     Category.find({ isActive: true }).sort({ name: 1 }),
     withCategory(Product.find({ ...shelf, isFeatured: true }).sort({ createdAt: -1 }).limit(SECTION_SIZE)),
@@ -60,6 +74,13 @@ exports.getHome = async (req, res) => {
     ),
     getBestSelling(),
     getLiveDeals(SECTION_SIZE),
+    getSettings(),
+    Review.find({ isFeatured: true, rating: { $gte: 4 }, comment: { $type: "string", $ne: "" } })
+      .populate("user", "name")
+      .populate("product", "name slug")
+      .sort({ createdAt: -1 }),
+    ManualReview.find({ isFeatured: true, rating: { $gte: 4 }, comment: { $type: "string", $ne: "" } })
+      .sort({ createdAt: -1 }),
   ]);
 
   // Flash deal prices must show on the home page sections too
@@ -67,9 +88,36 @@ exports.getHome = async (req, res) => {
     [featured, newArrivals, deals, bestSelling].map(withDeals)
   );
 
+  const customerReviews = [
+    ...productReviews.map((review) => ({
+      _id: review._id,
+      source: "product",
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+      user: review.user,
+      product: review.product,
+      productName: review.product?.name ?? "",
+    })),
+    ...manualReviews.map((review) => ({
+      _id: review._id,
+      source: "manual",
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+      user: { _id: review._id, name: review.customerName },
+      product: null,
+      productName: review.productName,
+    })),
+  ]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
   res.json({
     success: true,
-    banners,
+    seo: settings.seo,
+    customerReviews,
+    banners: allBanners.filter((banner) => banner.placement !== "medium"),
+    mediumBanners: allBanners.filter((banner) => banner.placement === "medium"),
     categories,
     featured: featuredP,
     newArrivals: newArrivalsP,

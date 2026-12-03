@@ -30,6 +30,13 @@ const {
   deleteDeal,
 } = require("../controllers/flashDeal.controller");
 const { getAdminSettings, updateSettings } = require("../controllers/settings.controller");
+const { listAdminReviews, setReviewFeatured } = require("../controllers/adminReview.controller");
+const {
+  listManualReviews,
+  createManualReview,
+  updateManualReview,
+  deleteManualReview,
+} = require("../controllers/manualReview.controller");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -52,6 +59,13 @@ router.get("/coupons", listCoupons);
 router.post("/coupons", createCoupon);
 router.patch("/coupons/:id", validateObjectId, updateCoupon);
 router.delete("/coupons/:id", validateObjectId, deleteCoupon);
+
+router.get("/reviews", listAdminReviews);
+router.patch("/reviews/:id", validateObjectId, setReviewFeatured);
+router.get("/manual-reviews", listManualReviews);
+router.post("/manual-reviews", createManualReview);
+router.patch("/manual-reviews/:id", validateObjectId, updateManualReview);
+router.delete("/manual-reviews/:id", validateObjectId, deleteManualReview);
 
 router.get("/settings", getAdminSettings);
 router.patch("/settings", updateSettings);

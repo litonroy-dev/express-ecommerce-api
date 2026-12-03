@@ -3,8 +3,10 @@ const mongoose = require("mongoose");
 // A slide for the home page hero slider, managed by the admin.
 const bannerSchema = new mongoose.Schema(
   {
-    title: { type: String, required: true, trim: true },
+    title: { type: String, trim: true, default: "" },
     subtitle: { type: String, trim: true, default: "" },
+    // Existing banners default to the hero slider; medium banners render in the home page body.
+    placement: { type: String, enum: ["hero", "medium"], default: "hero" },
     image: { type: String, required: true }, // image URL
     // Where the banner goes when clicked, e.g. "/products?category=fresh-vegetables"
     link: { type: String, trim: true, default: "" },

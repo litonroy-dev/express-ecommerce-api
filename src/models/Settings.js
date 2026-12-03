@@ -71,6 +71,7 @@ const settingsSchema = new mongoose.Schema(
     seo: {
       metaTitle: { type: String, default: "" },
       metaDescription: { type: String, default: "" },
+      homeContent: { type: String, default: "" },
     },
   },
   { timestamps: true }

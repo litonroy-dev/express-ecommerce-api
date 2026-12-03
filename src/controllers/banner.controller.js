@@ -18,8 +18,12 @@ const notFound = (res) => res.status(404).json({ success: false, message: "Banne
 
 // GET /api/banners   (public: only active banners, in display order)
 exports.listActiveBanners = async (req, res) => {
-  const banners = await Banner.find({ isActive: true }).sort({ sortOrder: 1, createdAt: -1 });
-  res.json({ success: true, banners });
+  const allBanners = await Banner.find({ isActive: true }).sort({ sortOrder: 1, createdAt: -1 });
+  res.json({
+    success: true,
+    banners: allBanners.filter((banner) => banner.placement !== "medium"),
+    mediumBanners: allBanners.filter((banner) => banner.placement === "medium"),
+  });
 };
 
 // GET /api/admin/banners   (admin: all banners, including hidden)

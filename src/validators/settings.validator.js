@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { PAYMENT_METHODS } = require("../constants/order");
+const { sanitizeHtml } = require("../utils/sanitizeHtml");
 
 // Empty string is allowed so the admin can clear a field.
 const url = z.union([z.literal(""), z.string().trim().url("Must be a valid URL")]);
@@ -63,7 +64,13 @@ const updateSettingsSchema = z
 
     maintenance: z.object({ enabled: z.boolean(), message: text(300) }).partial(),
 
-    seo: z.object({ metaTitle: text(70), metaDescription: text(200) }).partial(),
+    seo: z
+      .object({
+        metaTitle: text(70),
+        metaDescription: text(200),
+        homeContent: z.string().max(30000, "Homepage SEO content is too long").transform((value) => sanitizeHtml(value)),
+      })
+      .partial(),
   })
   .partial();
 

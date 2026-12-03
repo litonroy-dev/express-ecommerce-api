@@ -7,6 +7,8 @@ const reviewSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     rating: { type: Number, required: true, min: 1, max: 5 },
     comment: { type: String, trim: true, maxlength: 1000, default: "" },
+    // Admin-selected written reviews can be displayed on the homepage.
+    isFeatured: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -16,5 +18,7 @@ const reviewSchema = new mongoose.Schema(
 reviewSchema.index({ product: 1, user: 1 }, { unique: true });
 // "Show the newest reviews of this product"
 reviewSchema.index({ product: 1, createdAt: -1 });
+// Homepage review selection
+reviewSchema.index({ isFeatured: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Review", reviewSchema);
