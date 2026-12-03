@@ -10,6 +10,7 @@ const sendValidationError = require("../utils/sendValidationError");
 const { visibleToCustomers, isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2, round3, quantityError } = require("../utils/quantity");
 const { getSellable, sameLine, lineKey } = require("../utils/variant");
+const { getDealMap } = require("../utils/flashDeal");
 
 // Find the user's cart, or create an empty one. "upsert" does it in ONE atomic step,
 // so two requests at the same time can't create two carts.
@@ -26,6 +27,7 @@ const sendCart = async (res, cart) => {
   // Load all products of the cart with ONE query (not one query per item)
   const products = await Product.find({ _id: { $in: cart.items.map((i) => i.product) } });
   const productById = new Map(products.map((p) => [p._id.toString(), p]));
+  const dealMap = await getDealMap(products.map((p) => p._id)); // live flash deal prices
 
   let subtotal = 0;
 
@@ -45,7 +47,11 @@ const sendCart = async (res, cart) => {
     }
 
     // Price, stock... come from the chosen variant (or from the product itself)
-    const { sellable, error } = getSellable(product, item.variant);
+    const { sellable, error } = getSellable(
+      product,
+      item.variant,
+      dealMap.get(product._id.toString())?.discountPercent
+    );
     if (error) {
       return {
         productId: item.product,

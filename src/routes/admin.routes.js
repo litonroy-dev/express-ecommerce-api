@@ -23,6 +23,12 @@ const {
   deleteBanner,
   uploadBannerImage,
 } = require("../controllers/banner.controller");
+const {
+  listAllDeals,
+  createDeal,
+  updateDeal,
+  deleteDeal,
+} = require("../controllers/flashDeal.controller");
 const { getAdminSettings, updateSettings } = require("../controllers/settings.controller");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
 const { protect, restrictTo } = require("../middlewares/auth");
@@ -55,6 +61,12 @@ router.post("/banners/image", uploadBannerImageMiddleware, uploadBannerImage);
 router.post("/banners", createBanner);
 router.patch("/banners/:id", validateObjectId, updateBanner);
 router.delete("/banners/:id", validateObjectId, deleteBanner);
+
+// Flash deal banners use the same image upload as banners: POST /api/admin/banners/image
+router.get("/flash-deals", listAllDeals);
+router.post("/flash-deals", createDeal);
+router.patch("/flash-deals/:id", validateObjectId, updateDeal);
+router.delete("/flash-deals/:id", validateObjectId, deleteDeal);
 
 // Order list/status admin routes: GET /api/orders/all and PATCH /api/orders/:id/status
 

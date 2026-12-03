@@ -3,6 +3,8 @@ const Category = require("../models/Category");
 const Product = require("../models/Product");
 const Order = require("../models/Order");
 const { visibleToCustomers } = require("../utils/productVisibility");
+const { withDeals } = require("../utils/flashDeal");
+const { getLiveDeals } = require("./flashDeal.controller");
 
 const SECTION_SIZE = 8; // products per home page section
 const BEST_SELLING_DAYS = 30;
@@ -45,7 +47,7 @@ exports.getHome = async (req, res) => {
   // things nobody can buy.
   const shelf = { stock: { $gt: 0 }, ...visibleToCustomers() };
 
-  const [banners, categories, featured, newArrivals, deals, bestSelling] = await Promise.all([
+  const [banners, categories, featured, newArrivals, deals, bestSelling, liveDeals] = await Promise.all([
     Banner.find({ isActive: true }).sort({ sortOrder: 1, createdAt: -1 }),
     Category.find({ isActive: true }).sort({ name: 1 }),
     withCategory(Product.find({ ...shelf, isFeatured: true }).sort({ createdAt: -1 }).limit(SECTION_SIZE)),
@@ -57,7 +59,23 @@ exports.getHome = async (req, res) => {
         .limit(SECTION_SIZE)
     ),
     getBestSelling(),
+    getLiveDeals(SECTION_SIZE),
   ]);
 
-  res.json({ success: true, banners, categories, featured, newArrivals, deals, bestSelling });
+  // Flash deal prices must show on the home page sections too
+  const [featuredP, newArrivalsP, dealsP, bestSellingP] = await Promise.all(
+    [featured, newArrivals, deals, bestSelling].map(withDeals)
+  );
+
+  res.json({
+    success: true,
+    banners,
+    categories,
+    featured: featuredP,
+    newArrivals: newArrivalsP,
+    deals: dealsP,
+    bestSelling: bestSellingP,
+    // The deal that ends first (null when no deal is live). Its page is /flash-deals.
+    flashDeal: liveDeals[0] ?? null,
+  });
 };

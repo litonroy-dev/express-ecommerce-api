@@ -17,6 +17,7 @@ const { round2, quantityError } = require("../utils/quantity");
 const { STATUS_FLOW, CUSTOMER_CANCELLABLE } = require("../constants/order");
 const { getSettings } = require("../utils/settings");
 const { getSellable } = require("../utils/variant");
+const { getDealMap } = require("../utils/flashDeal");
 const {
   getCouponError,
   getEligibleSubtotal,
@@ -69,7 +70,7 @@ const reserveItem = async (item) => {
 
 // Turns the cart into order lines using the CURRENT product data (price, variant, stock).
 // Problems are collected (not thrown) so the customer can fix them all at once.
-const buildOrderLines = (cart, productById) => {
+const buildOrderLines = (cart, productById, dealMap) => {
   const problems = [];
   const lines = [];
 
@@ -80,7 +81,11 @@ const buildOrderLines = (cart, productById) => {
       problems.push({ productId: item.product, message: "This product is no longer available" });
       continue;
     }
-    const { sellable, error: variantError } = getSellable(product, item.variant);
+    const { sellable, error: variantError } = getSellable(
+      product,
+      item.variant,
+      dealMap.get(product._id.toString())?.discountPercent // live flash deal, if any
+    );
     if (variantError) {
       problems.push({ productId: product._id, name: product.name, message: variantError });
       continue;
@@ -153,7 +158,8 @@ exports.createOrder = async (req, res) => {
 
   // Step 3: check every item and build the order lines.
   // We collect ALL problems first so the customer can fix them in one go.
-  const { lines: orderItems, problems } = buildOrderLines(cart, productById);
+  const dealMap = await getDealMap(products.map((p) => p._id));
+  const { lines: orderItems, problems } = buildOrderLines(cart, productById, dealMap);
 
   if (problems.length > 0) {
     return res.status(409).json({
@@ -275,7 +281,8 @@ exports.previewOrder = async (req, res) => {
   const products = await Product.find({ _id: { $in: cart.items.map((i) => i.product) } });
   const productById = new Map(products.map((p) => [p._id.toString(), p]));
 
-  const { lines: items, problems } = buildOrderLines(cart, productById);
+  const dealMap = await getDealMap(products.map((p) => p._id));
+  const { lines: items, problems } = buildOrderLines(cart, productById, dealMap);
 
   const subtotal = round2(items.reduce((sum, i) => sum + i.lineTotal, 0));
 

@@ -45,7 +45,10 @@ exports.getWishlist = async (req, res) => {
 // on product cards (is this product in my wishlist?) without loading everything.
 exports.getWishlistIds = async (req, res) => {
   const wishlist = await Wishlist.findOne({ user: req.user._id });
-  res.json({ success: true, productIds: wishlist?.products ?? [] });
+  const ids = wishlist?.products ?? [];
+  // Same visibility rules as GET /api/wishlist, so the count matches the page
+  const visible = await Product.find({ _id: { $in: ids }, ...visibleToCustomers() }).select("_id");
+  res.json({ success: true, productIds: visible.map((p) => p._id) });
 };
 
 // POST /api/wishlist/items   body: { productId }

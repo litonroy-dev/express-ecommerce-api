@@ -16,6 +16,7 @@ const addressRoutes = require("./routes/address.routes");
 const reviewRoutes = require("./routes/review.routes");
 const homeRoutes = require("./routes/home.routes");
 const settingsRoutes = require("./routes/settings.routes");
+const flashDealRoutes = require("./routes/flashDeal.routes");
 
 const app = express();
 
@@ -88,6 +89,9 @@ app.use("/api/reviews", reviewRoutes);
 
 // GET /api/settings (public shop settings)
 app.use("/api/settings", settingsRoutes);
+
+// Every route in flashDeal.routes.js starts with /api/flash-deals
+app.use("/api/flash-deals", flashDealRoutes);
 
 // GET /api/home and GET /api/banners (public home page data)
 app.use("/api", homeRoutes);

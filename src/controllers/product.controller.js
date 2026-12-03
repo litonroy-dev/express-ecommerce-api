@@ -9,6 +9,7 @@ const sendValidationError = require("../utils/sendValidationError");
 const { uniqueSlug } = require("../utils/slug");
 const escapeRegex = require("../utils/escapeRegex");
 const { visibleToCustomers } = require("../utils/productVisibility");
+const { withDeals } = require("../utils/flashDeal");
 
 // Which category fields we send inside a product (instead of just an id)
 const CATEGORY_FIELDS = "name slug";
@@ -103,7 +104,7 @@ exports.listProducts = async (req, res) => {
 
   res.json({
     success: true,
-    products,
+    products: await withDeals(products), // live flash deal prices applied
     pagination: {
       page,
       limit,
@@ -124,7 +125,8 @@ exports.getProduct = async (req, res) => {
     return res.status(404).json({ success: false, message: "Product not found" });
   }
 
-  res.json({ success: true, product });
+  const [withDeal] = await withDeals([product]);
+  res.json({ success: true, product: withDeal });
 };
 
 // PATCH /api/products/:id  (admin only)
