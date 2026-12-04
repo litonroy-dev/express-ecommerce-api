@@ -6,6 +6,7 @@ const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const Address = require("../models/Address");
 const {
+  trackOrderSchema,
   createOrderSchema,
   previewOrderSchema,
   updateStatusSchema,
@@ -17,6 +18,7 @@ const { round2, quantityError } = require("../utils/quantity");
 const { STATUS_FLOW, CUSTOMER_CANCELLABLE } = require("../constants/order");
 const { getSettings } = require("../utils/settings");
 const { getSellable } = require("../utils/variant");
+const { normalizeUnit } = require("../utils/unit");
 const { getDealMap } = require("../utils/flashDeal");
 const {
   getCouponError,
@@ -103,7 +105,7 @@ const buildOrderLines = (cart, productById, dealMap) => {
       name: product.name,
       slug: product.slug,
       image: product.images[0],
-      unit: product.unit,
+      unit: normalizeUnit(product.unit),
       unitSize: sellable.unitSize,
       price: sellable.price, // frozen price, taken from the DB (never from the client)
       quantity: item.quantity,
@@ -360,6 +362,47 @@ exports.listAllOrders = async (req, res) => {
   ]);
 
   res.json({ success: true, orders, pagination: paginationInfo(page, limit, total) });
+};
+
+// POST /api/orders/track   (PUBLIC: order number + email of the account that placed it)
+// Returns only what a customer needs to follow the delivery, no phone or full address.
+// Wrong number and wrong email give the SAME 404, so nobody can find out which orders exist.
+exports.trackOrder = async (req, res) => {
+  const result = trackOrderSchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { orderNumber, email } = result.data;
+
+  const order = await Order.findOne({ orderNumber }).populate("user", "email");
+  if (!order || !order.user || String(order.user.email).toLowerCase() !== email) {
+    return res.status(404).json({
+      success: false,
+      message: "We could not find an order with that number and email",
+    });
+  }
+
+  res.json({
+    success: true,
+    order: {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      subtotal: order.subtotal,
+      discount: order.discount,
+      shippingFee: order.shippingFee,
+      total: order.total,
+      city: order.shippingAddress?.city,
+      items: order.items.map((i) => ({
+        name: i.name,
+        variantLabel: i.variantLabel,
+        image: i.image,
+        quantity: i.quantity,
+        lineTotal: i.lineTotal,
+      })),
+    },
+  });
 };
 
 // GET /api/orders/:id

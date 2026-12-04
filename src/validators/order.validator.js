@@ -9,6 +9,12 @@ const shippingAddressSchema = z.object(addressFields);
 // Notice: NO items, NO prices. The server takes them from the cart and the products.
 // The delivery address is EITHER typed in (shippingAddress) OR picked from the
 // address book (addressId), not both.
+// Body of POST /api/orders/track (public: order number + the email of the account that ordered)
+const trackOrderSchema = z.object({
+  orderNumber: z.string().trim().min(1, "Order number is required").max(40).toUpperCase(),
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+});
+
 const createOrderSchema = z
   .object({
     shippingAddress: shippingAddressSchema.optional(),
@@ -40,4 +46,4 @@ const listOrdersSchema = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
 });
 
-module.exports = { createOrderSchema, previewOrderSchema, updateStatusSchema, listOrdersSchema };
+module.exports = { trackOrderSchema, createOrderSchema, previewOrderSchema, updateStatusSchema, listOrdersSchema };

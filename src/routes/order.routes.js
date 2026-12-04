@@ -1,5 +1,6 @@
 const router = require("express").Router();
 const {
+  trackOrder,
   createOrder,
   previewOrder,
   listMyOrders,
@@ -10,8 +11,12 @@ const {
 } = require("../controllers/order.controller");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
+const { trackOrderLimiter } = require("../middlewares/rateLimiters");
 
-// Every order route needs a logged-in user
+// Public: track an order with its number + email (must be BEFORE protect)
+router.post("/track", trackOrderLimiter, trackOrder);
+
+// Every other order route needs a logged-in user
 router.use(protect);
 
 // Customer

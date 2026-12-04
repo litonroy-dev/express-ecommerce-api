@@ -65,3 +65,12 @@ exports.registerLimiter = createLimiter({
   limit: 5,
   message: "Too many accounts created from this IP, please try again later",
 });
+
+// Public order tracking: only wrong guesses count, so a real customer is never blocked
+// but nobody can brute-force order numbers + emails.
+exports.trackOrderLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  message: "Too many attempts, please try again in 15 minutes",
+});

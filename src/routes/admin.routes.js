@@ -37,6 +37,8 @@ const {
   updateManualReview,
   deleteManualReview,
 } = require("../controllers/manualReview.controller");
+const { listAdmin: listBlogs, create: createBlog, update: updateBlog, remove: deleteBlog, uploadCover } = require("../controllers/blog.controller");
+const uploadBlogImage = require("../middlewares/uploadBlogImage");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -66,6 +68,12 @@ router.get("/manual-reviews", listManualReviews);
 router.post("/manual-reviews", createManualReview);
 router.patch("/manual-reviews/:id", validateObjectId, updateManualReview);
 router.delete("/manual-reviews/:id", validateObjectId, deleteManualReview);
+
+router.get("/blogs", listBlogs);
+router.post("/blogs/image", uploadBlogImage, uploadCover);
+router.post("/blogs", createBlog);
+router.patch("/blogs/:id", validateObjectId, updateBlog);
+router.delete("/blogs/:id", validateObjectId, deleteBlog);
 
 router.get("/settings", getAdminSettings);
 router.patch("/settings", updateSettings);
