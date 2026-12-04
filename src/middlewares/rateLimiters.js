@@ -74,3 +74,10 @@ exports.trackOrderLimiter = createLimiter({
   skipSuccessfulRequests: true,
   message: "Too many attempts, please try again in 15 minutes",
 });
+
+// Contact form: limit automated submissions without blocking normal customers.
+exports.contactLimiter = createLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  message: "Too many contact requests, please try again later",
+});

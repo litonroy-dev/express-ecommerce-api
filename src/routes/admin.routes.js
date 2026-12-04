@@ -31,6 +31,8 @@ const {
 } = require("../controllers/flashDeal.controller");
 const { getAdminSettings, updateSettings } = require("../controllers/settings.controller");
 const { listAdminReviews, setReviewFeatured } = require("../controllers/adminReview.controller");
+const { listContactRequests } = require("../controllers/contact.controller");
+const { listAdminPages, createPage, updatePage, deletePage } = require("../controllers/page.controller");
 const {
   listManualReviews,
   createManualReview,
@@ -62,6 +64,11 @@ router.post("/coupons", createCoupon);
 router.patch("/coupons/:id", validateObjectId, updateCoupon);
 router.delete("/coupons/:id", validateObjectId, deleteCoupon);
 
+router.get("/contact-requests", listContactRequests);
+router.get("/pages", listAdminPages);
+router.post("/pages", createPage);
+router.patch("/pages/:id", validateObjectId, updatePage);
+router.delete("/pages/:id", validateObjectId, deletePage);
 router.get("/reviews", listAdminReviews);
 router.patch("/reviews/:id", validateObjectId, setReviewFeatured);
 router.get("/manual-reviews", listManualReviews);
