@@ -4,7 +4,7 @@
   "main": "index.js",
   "license": "MIT",
   "scripts": {
-    "start": "node --env-file=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --watch --env-file=.env src/server.js",
     "make-admin": "node --env-file=.env scripts/makeAdmin.js",
     "fix-units": "node --env-file=.env scripts/fixUnits.js"
