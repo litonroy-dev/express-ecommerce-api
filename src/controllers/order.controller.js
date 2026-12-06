@@ -5,12 +5,14 @@ const Cart = require("../models/Cart");
 const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const Address = require("../models/Address");
+const User = require("../models/User");
 const {
   trackOrderSchema,
   createOrderSchema,
   previewOrderSchema,
   updateStatusSchema,
   listOrdersSchema,
+  assignDeliverySchema,
 } = require("../validators/order.validator");
 const sendValidationError = require("../utils/sendValidationError");
 const { isVisibleToCustomers } = require("../utils/productVisibility");
@@ -347,14 +349,17 @@ exports.listMyOrders = async (req, res) => {
 exports.listAllOrders = async (req, res) => {
   const result = listOrdersSchema.safeParse(req.query);
   if (!result.success) return sendValidationError(res, result.error);
-  const { page, limit, status } = result.data;
+  const { page, limit, status, deliveryMan } = result.data;
 
   const filter = {};
   if (status) filter.status = status;
+  if (deliveryMan === "none") filter.deliveryMan = null;
+  else if (deliveryMan) filter.deliveryMan = deliveryMan;
 
   const [orders, total] = await Promise.all([
     Order.find(filter)
       .populate("user", "name email") // show who ordered
+      .populate("deliveryMan", "name phone")
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit),
@@ -417,6 +422,15 @@ exports.getOrder = async (req, res) => {
     return res.status(404).json({ success: false, message: "Order not found" });
   }
 
+  // The customer may see who is bringing the order, but only while it is on the way
+  if (req.user.role !== "admin") {
+    if (order.status === "out_for_delivery" && order.deliveryMan) {
+      await order.populate("deliveryMan", "name phone");
+    } else {
+      order.deliveryMan = undefined;
+    }
+  }
+
   res.json({ success: true, order });
 };
 
@@ -464,9 +478,15 @@ exports.updateOrderStatus = async (req, res) => {
 
   const changes = { status: newStatus };
   // Cash on delivery: the money is collected when the order is delivered
-  if (newStatus === "delivered") changes.paymentStatus = "paid";
+  if (newStatus === "delivered") {
+    changes.paymentStatus = "paid";
+    changes.deliveredAt = new Date();
+  }
 
   // "status: order.status" makes sure nobody changed it while we were checking
+  // A new delivery attempt starts: forget why the last one failed
+  if (newStatus === "out_for_delivery") changes.$unset = { failReason: 1 };
+
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, status: order.status },
     changes,
@@ -482,6 +502,55 @@ exports.updateOrderStatus = async (req, res) => {
   if (newStatus === "cancelled") {
     await restockItems(updated.items);
     await releaseCoupon(updated.couponCode);
+  }
+
+  res.json({ success: true, order: updated });
+};
+
+// PATCH /api/orders/:id/assign   (admin)   body: { deliveryMan: "<userId>" | null }
+// Chooses who delivers the order. null removes the delivery man again.
+// Allowed only while the order is still to be delivered.
+const ASSIGNABLE = ["confirmed", "processing", "out_for_delivery", "failed"];
+exports.assignDeliveryMan = async (req, res) => {
+  const result = assignDeliverySchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { deliveryMan } = result.data;
+
+  // Choosing a delivery man needs the delivery team switched on. Removing one (null) is always allowed.
+  if (deliveryMan && (await getSettings()).delivery?.panelEnabled !== true) {
+    return res.status(403).json({ success: false, message: "Delivery team is turned off" });
+  }
+
+  const order = await Order.findById(req.params.id);
+  if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+
+  if (!ASSIGNABLE.includes(order.status)) {
+    return res.status(400).json({
+      success: false,
+      message: `Can't change the delivery man of an order that is "${order.status}"`,
+    });
+  }
+
+  if (deliveryMan) {
+    const man = await User.findOne({ _id: deliveryMan, role: "delivery" });
+    if (!man) return res.status(404).json({ success: false, message: "Delivery man not found" });
+    if (man.isActive === false) {
+      return res.status(400).json({ success: false, message: "This delivery man is inactive" });
+    }
+  }
+
+  // "status: order.status" makes sure the order did not move on while we were checking
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, status: order.status },
+    deliveryMan
+      ? { deliveryMan, assignedAt: new Date() }
+      : { deliveryMan: null, $unset: { assignedAt: 1 } },
+    { returnDocument: "after" }
+  ).populate("deliveryMan", "name phone");
+  if (!updated) {
+    return res
+      .status(409)
+      .json({ success: false, message: "Order was just updated by someone else. Try again." });
   }
 
   res.json({ success: true, order: updated });

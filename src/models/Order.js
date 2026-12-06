@@ -61,6 +61,13 @@ const orderSchema = new mongoose.Schema(
     paymentStatus: { type: String, enum: ["pending", "paid"], default: "pending" },
 
     status: { type: String, enum: ORDER_STATUSES, default: "pending" },
+
+    // Delivery man (a User with role "delivery") chosen by an admin. null = not assigned yet.
+    deliveryMan: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    assignedAt: { type: Date },
+    deliveredAt: { type: Date },
+    // Why the delivery failed (set when status becomes "failed")
+    failReason: { type: String, trim: true, maxlength: 300 },
   },
   { timestamps: true }
 );
@@ -68,6 +75,7 @@ const orderSchema = new mongoose.Schema(
 // "Show MY orders, newest first" is the most common query, so index it.
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 }); // admin: filter by status
+orderSchema.index({ deliveryMan: 1, status: 1 }); // delivery man: "my orders"
 orderSchema.index({ user: 1, couponCode: 1 }); // "how many times did this user use this coupon?"
 
 module.exports = mongoose.model("Order", orderSchema);

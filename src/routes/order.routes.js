@@ -8,6 +8,7 @@ const {
   getOrder,
   cancelOrder,
   updateOrderStatus,
+  assignDeliveryMan,
 } = require("../controllers/order.controller");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -31,5 +32,6 @@ router.get("/all", restrictTo("admin"), listAllOrders);
 router.get("/:id", validateObjectId, getOrder);
 router.patch("/:id/cancel", validateObjectId, cancelOrder);
 router.patch("/:id/status", restrictTo("admin"), validateObjectId, updateOrderStatus);
+router.patch("/:id/assign", restrictTo("admin"), validateObjectId, assignDeliveryMan);
 
 module.exports = router;

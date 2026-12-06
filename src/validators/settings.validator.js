@@ -44,6 +44,8 @@ const updateSettingsSchema = z
       })
       .partial(),
 
+    delivery: z.object({ panelEnabled: z.boolean() }).partial(),
+
     tax: z
       .object({
         enabled: z.boolean(),

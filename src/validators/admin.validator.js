@@ -23,18 +23,54 @@ const adminUsersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().trim().optional(), // matches name OR email
-  role: z.enum(["user", "admin"]).optional(),
+  role: z.enum(["user", "admin", "delivery"]).optional(),
   isActive: booleanString.optional(), // false = show only blocked users
 });
 
 // Body of PATCH /api/admin/users/:id  (send one or both)
 const updateUserSchema = z
   .object({
-    role: z.enum(["user", "admin"]),
+    role: z.enum(["user", "admin", "delivery"]),
     isActive: z.boolean(),
   })
   .partial()
   .strict()
   .refine((d) => Object.keys(d).length > 0, { message: "Nothing to update" });
 
-module.exports = { adminProductsQuerySchema, adminUsersQuerySchema, updateUserSchema };
+// Query of GET /api/admin/delivery-men
+const deliveryMenQuerySchema = z.object({
+  search: z.string().trim().optional(), // name, email or phone
+  isActive: booleanString.optional(),
+});
+
+// Body of POST /api/admin/delivery-men
+const createDeliveryManSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
+  phone: z.string().trim().min(5, "Phone is required").max(30),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(72, "Password must be at most 72 characters"),
+});
+
+// Body of PATCH /api/admin/delivery-men/:id  (send any of them)
+const updateDeliveryManSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100),
+    phone: z.string().trim().min(5).max(30),
+    isActive: z.boolean(),
+    password: z.string().min(8).max(72),
+  })
+  .partial()
+  .strict()
+  .refine((d) => Object.keys(d).length > 0, { message: "Nothing to update" });
+
+module.exports = {
+  adminProductsQuerySchema,
+  adminUsersQuerySchema,
+  updateUserSchema,
+  deliveryMenQuerySchema,
+  createDeliveryManSchema,
+  updateDeliveryManSchema,
+};

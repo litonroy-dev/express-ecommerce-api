@@ -9,6 +9,9 @@ const {
   getProduct,
   getOrder,
   deleteOrder,
+  listDeliveryMen,
+  createDeliveryMan,
+  updateDeliveryMan,
 } = require("../controllers/admin.controller");
 const {
   listCoupons,
@@ -42,6 +45,7 @@ const {
 const { listAdmin: listBlogs, create: createBlog, update: updateBlog, remove: deleteBlog, uploadCover } = require("../controllers/blog.controller");
 const uploadBlogImage = require("../middlewares/uploadBlogImage");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
+const { listCash, getCash, createSettlement } = require("../controllers/cash.controller");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
 
@@ -56,6 +60,14 @@ router.get("/users", listUsers);
 router.get("/users/:id", validateObjectId, getUser);
 router.patch("/users/:id", validateObjectId, updateUser);
 router.delete("/users/:id", validateObjectId, deleteUser);
+router.get("/delivery-men", listDeliveryMen);
+router.post("/delivery-men", createDeliveryMan);
+router.patch("/delivery-men/:id", validateObjectId, updateDeliveryMan);
+
+router.get("/cash", listCash);
+router.get("/cash/:id", validateObjectId, getCash);
+router.post("/cash/:id/settlements", validateObjectId, createSettlement);
+
 router.get("/orders/:id", validateObjectId, getOrder);
 router.delete("/orders/:id", validateObjectId, deleteOrder);
 

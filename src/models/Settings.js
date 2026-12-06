@@ -45,6 +45,13 @@ const settingsSchema = new mongoose.Schema(
       estimatedDelivery: { type: String, default: "", trim: true }, // "1-2 days inside Dhaka"
     },
 
+    // ---- Own delivery team ----
+    // Off = the admin panel hides delivery men, assigning and cash collection
+    // (for shops that hand parcels to a courier instead). Orders work the same.
+    delivery: {
+      panelEnabled: { type: Boolean, default: false },
+    },
+
     // ---- Tax / VAT ----
     tax: {
       enabled: { type: Boolean, default: false },

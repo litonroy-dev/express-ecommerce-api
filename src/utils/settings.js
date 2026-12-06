@@ -36,6 +36,7 @@ exports.toPublicSettings = (s) => ({
   currency: s.currency,
   shipping: s.shipping,
   tax: s.tax,
+  delivery: { panelEnabled: s.delivery?.panelEnabled === true },
   minOrderAmount: s.order.minOrderAmount,
   paymentMethods: s.order.paymentMethods,
   maintenance: s.maintenance,

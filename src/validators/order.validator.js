@@ -44,6 +44,20 @@ const listOrdersSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   status: z.enum(ORDER_STATUSES).optional(),
+  // admin only: a delivery man id, or "none" = orders nobody is assigned to
+  deliveryMan: z.union([z.literal("none"), z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid id")]).optional(),
 });
 
-module.exports = { trackOrderSchema, createOrderSchema, previewOrderSchema, updateStatusSchema, listOrdersSchema };
+// Body of PATCH /api/orders/:id/assign   { deliveryMan: "<userId>" }  (null = remove)
+const assignDeliverySchema = z.object({
+  deliveryMan: z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid id").nullable(),
+});
+
+module.exports = {
+  trackOrderSchema,
+  createOrderSchema,
+  previewOrderSchema,
+  updateStatusSchema,
+  listOrdersSchema,
+  assignDeliverySchema,
+};

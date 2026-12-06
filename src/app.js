@@ -20,6 +20,7 @@ const flashDealRoutes = require("./routes/flashDeal.routes");
 const blogRoutes = require("./routes/blog.routes");
 const contactRoutes = require("./routes/contact.routes");
 const pagesRoutes = require("./routes/page.routes");
+const deliveryRoutes = require("./routes/delivery.routes");
 
 const app = express();
 
@@ -98,6 +99,9 @@ app.use("/api/flash-deals", flashDealRoutes);
 app.use("/api/blogs", blogRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/pages", pagesRoutes);
+
+// Delivery men only: their own orders (/api/delivery/...)
+app.use("/api/delivery", deliveryRoutes);
 
 // GET /api/home and GET /api/banners (public home page data)
 app.use("/api", homeRoutes);

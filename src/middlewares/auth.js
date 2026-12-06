@@ -1,12 +1,14 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { cookieForPanel } = require("../utils/token");
 
 // protect: lets only logged-in users continue to the next handler.
 // Usage: router.get("/me", protect, getMe)
 exports.protect = async (req, res, next) => {
   // Step 1: find the token.
   // Browser frontend -> cookie. Postman / mobile app -> "Authorization: Bearer <token>"
-  let token = req.cookies.token;
+  // One cookie per panel (admin / delivery / shop), chosen by the X-Panel header
+  let token = req.cookies[cookieForPanel(req.headers["x-panel"])];
 
   const authHeader = req.headers.authorization;
   if (!token && authHeader?.startsWith("Bearer ")) {

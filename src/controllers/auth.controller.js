@@ -13,8 +13,9 @@ const {
   changePasswordSchema,
 } = require("../validators/auth.validator");
 const { sendEmail } = require("../utils/email");
-const { signToken, cookieOptions } = require("../utils/token");
+const { signToken, cookieOptions, cookieForRole, cookieForPanel } = require("../utils/token");
 const sendValidationError = require("../utils/sendValidationError");
+const { getSettings } = require("../utils/settings");
 
 // Helper: the user data that is safe to send to the client (no password!)
 const publicUser = (user) => ({
@@ -58,7 +59,7 @@ exports.register = async (req, res) => {
 
   // Step 4: auto-login — set the same httpOnly JWT cookie that /login sets
   const token = signToken(user._id);
-  res.cookie("token", token, cookieOptions);
+  res.cookie(cookieForRole(user.role), token, cookieOptions);
 
   // Step 5: respond WITHOUT the password
   res.status(201).json({
@@ -221,7 +222,7 @@ exports.resetPassword = async (req, res) => {
   );
   if (!updated) return invalid();
 
-  res.clearCookie("token", cookieOptions);
+  res.clearCookie(cookieForRole(user.role), cookieOptions);
   res.json({ success: true, message: "Password reset successfully. Please log in." });
 };
 
@@ -231,6 +232,9 @@ exports.resetPassword = async (req, res) => {
 // must match the ones used in res.cookie(), otherwise the browser won't remove it.
 // (JWTs can't be "cancelled" on the server; removing the cookie is how we log out.)
 exports.logout = (req, res) => {
+  // Only the panel that asked (X-Panel header) is logged out; the others stay logged in.
+  // The old single "token" cookie (before per-panel cookies) is removed too.
+  res.clearCookie(cookieForPanel(req.headers["x-panel"]), cookieOptions);
   res.clearCookie("token", cookieOptions);
   res.json({ success: true, message: "Logged out successfully" });
 };
@@ -266,9 +270,14 @@ exports.login = async (req, res) => {
     return res.status(403).json({ success: false, message: "Your account has been blocked" });
   }
 
+  // Delivery men can't log in while the shop's delivery team is switched off
+  if (user.role === "delivery" && (await getSettings()).delivery?.panelEnabled !== true) {
+    return res.status(403).json({ success: false, message: "Delivery team is turned off" });
+  }
+
   // Step 4: create a JWT and put it in an httpOnly cookie
   const token = signToken(user._id);
-  res.cookie("token", token, cookieOptions);
+  res.cookie(cookieForRole(user.role), token, cookieOptions);
 
   // Step 5: respond. The token is also returned in the body so tools like
   // Postman or a mobile app can use it in the "Authorization: Bearer <token>" header.
@@ -315,6 +324,6 @@ exports.changePassword = async (req, res) => {
 
   // Give THIS device a fresh token so the user stays logged in here.
   const token = signToken(req.user._id);
-  res.cookie("token", token, cookieOptions);
+  res.cookie(cookieForRole(req.user.role), token, cookieOptions);
   res.json({ success: true, message: "Password changed successfully", token });
 };

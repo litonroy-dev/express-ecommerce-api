@@ -2,10 +2,15 @@ const Order = require("../models/Order");
 const Product = require("../models/Product");
 const Category = require("../models/Category");
 const User = require("../models/User");
+const bcrypt = require("bcryptjs");
+const { getBalances } = require("../utils/cash");
 const {
   adminProductsQuerySchema,
   adminUsersQuerySchema,
   updateUserSchema,
+  deliveryMenQuerySchema,
+  createDeliveryManSchema,
+  updateDeliveryManSchema,
 } = require("../validators/admin.validator");
 const sendValidationError = require("../utils/sendValidationError");
 const escapeRegex = require("../utils/escapeRegex");
@@ -36,7 +41,7 @@ exports.getDashboard = async (req, res) => {
   const notCancelled = { status: { $ne: "cancelled" } };
 
   // These queries don't depend on each other, so run them ALL at the same time
-  const [daily, byStatus, allTime, customers, activeProducts, lowStock, outOfStock] =
+  const [daily, byStatus, allTime, customers, activeProducts, lowStock, outOfStock, unassigned, balances] =
     await Promise.all([
       // Sales per day for the last week
       Order.aggregate([
@@ -70,6 +75,15 @@ exports.getDashboard = async (req, res) => {
         $expr: { $and: [{ $gt: ["$stock", 0] }, { $lte: ["$stock", "$lowStockThreshold"] }] },
       }),
       Product.countDocuments({ isActive: true, stock: 0 }),
+
+      // Orders that are ready to go but have no delivery man yet
+      Order.countDocuments({
+        status: { $in: ["confirmed", "processing", "out_for_delivery"] },
+        deliveryMan: null,
+      }),
+
+      // Cash the delivery men still have to hand over
+      getBalances(),
     ]);
 
   // Build exactly 7 days (oldest first). Days with no orders show as 0, not missing.
@@ -98,6 +112,10 @@ exports.getDashboard = async (req, res) => {
       customers,
       activeProducts,
       inventory: { lowStock, outOfStock },
+      delivery: {
+        unassigned,
+        cashDue: round2([...balances.values()].reduce((sum, b) => sum + Math.max(b.due, 0), 0)),
+      },
     },
   });
 };
@@ -240,7 +258,9 @@ exports.getProduct = async (req, res) => {
 // GET /api/admin/orders/:id
 // Full order plus who ordered it.
 exports.getOrder = async (req, res) => {
-  const order = await Order.findById(req.params.id).populate("user", "name email phone");
+  const order = await Order.findById(req.params.id)
+    .populate("user", "name email phone")
+    .populate("deliveryMan", "name phone");
   if (!order) return res.status(404).json({ success: false, message: "Order not found" });
 
   res.json({ success: true, order });
@@ -266,4 +286,87 @@ exports.deleteUser = async (req, res) => {
   if (!user) return res.status(404).json({ success: false, message: "User not found" });
 
   res.json({ success: true, message: "User deleted" });
+};
+
+// ---------------------------------------------------------------------------
+// Delivery men. A delivery man is a User with role "delivery" (created here by an admin).
+// ---------------------------------------------------------------------------
+const DELIVERY_FIELDS = "name email phone isActive createdAt";
+
+// GET /api/admin/delivery-men?search=&isActive=
+// Every delivery man with how many orders they have right now / delivered in total.
+exports.listDeliveryMen = async (req, res) => {
+  const result = deliveryMenQuerySchema.safeParse(req.query);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { search, isActive } = result.data;
+
+  const filter = { role: "delivery" };
+  if (isActive === true) filter.isActive = { $ne: false };
+  if (isActive === false) filter.isActive = false;
+  if (search) {
+    const regex = { $regex: escapeRegex(search), $options: "i" };
+    filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
+  }
+
+  const men = await User.find(filter).select(DELIVERY_FIELDS).sort({ createdAt: -1 });
+
+  const counts = await Order.aggregate([
+    { $match: { deliveryMan: { $in: men.map((m) => m._id) } } },
+    { $group: { _id: { man: "$deliveryMan", status: "$status" }, count: { $sum: 1 } } },
+  ]);
+  const stats = new Map(men.map((m) => [String(m._id), { active: 0, delivered: 0 }]));
+  for (const row of counts) {
+    const s = stats.get(String(row._id.man));
+    if (!s) continue;
+    if (row._id.status === "delivered") s.delivered += row.count;
+    else if (["confirmed", "processing", "out_for_delivery"].includes(row._id.status)) s.active += row.count;
+  }
+
+  res.json({
+    success: true,
+    deliveryMen: men.map((m) => ({ ...m.toJSON(), orders: stats.get(String(m._id)) })),
+  });
+};
+
+// POST /api/admin/delivery-men   body: { name, email, phone, password }
+exports.createDeliveryMan = async (req, res) => {
+  const result = createDeliveryManSchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { name, email, phone, password } = result.data;
+
+  // A duplicate email is turned into a 409 by the error handler in app.js
+  const user = await User.create({
+    name,
+    email,
+    phone,
+    role: "delivery",
+    password: await bcrypt.hash(password, 10),
+  });
+
+  res.status(201).json({
+    success: true,
+    message: "Delivery man created",
+    deliveryMan: await User.findById(user._id).select(DELIVERY_FIELDS),
+  });
+};
+
+// PATCH /api/admin/delivery-men/:id   body: { name?, phone?, isActive?, password? }
+exports.updateDeliveryMan = async (req, res) => {
+  const result = updateDeliveryManSchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { password, ...changes } = result.data;
+
+  if (password) {
+    changes.password = await bcrypt.hash(password, 10);
+    // old login tokens stop working (see protect in middlewares/auth.js)
+    changes.passwordChangedAt = new Date(Date.now() - 1000);
+  }
+
+  const user = await User.findOneAndUpdate({ _id: req.params.id, role: "delivery" }, changes, {
+    returnDocument: "after",
+    runValidators: true,
+  }).select(DELIVERY_FIELDS);
+  if (!user) return res.status(404).json({ success: false, message: "Delivery man not found" });
+
+  res.json({ success: true, message: "Delivery man updated", deliveryMan: user });
 };

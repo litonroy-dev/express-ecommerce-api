@@ -13,7 +13,8 @@ const userSchema = new mongoose.Schema(
     },
     // The stored value is a bcrypt HASH, never the real password
     password: { type: String, required: true },
-    role: { type: String, enum: ["user", "admin"], default: "user" },
+    // "delivery" = a delivery man. Created by an admin only (nobody can register as one).
+    role: { type: String, enum: ["user", "admin", "delivery"], default: "user" },
     // false = blocked by an admin: can't log in and existing tokens stop working.
     // (Users created before this field existed have none, so we treat only an
     // explicit false as blocked.)
