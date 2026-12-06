@@ -28,7 +28,7 @@ const shippingAddressSchema = new mongoose.Schema(
     fullName: { type: String, required: true },
     phone: { type: String, required: true },
     address: { type: String, required: true }, // house, road, village...
-    city: { type: String, required: true },
+    city: { type: String }, // optional: landing page orders do not ask for it
     area: { type: String },
     postalCode: { type: String },
   },
@@ -39,7 +39,13 @@ const orderSchema = new mongoose.Schema(
   {
     // Human-friendly number to show the customer, e.g. "ORD-20261120-4F2A9C"
     orderNumber: { type: String, required: true, unique: true },
-    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    // The account that ordered. null = guest order (landing page checkout, no login).
+    // The customer's name and phone are always in shippingAddress, so a guest order is complete.
+    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+
+    // Where the order came from, and (for landing orders) which landing page
+    source: { type: String, enum: ["web", "landing"], default: "web", index: true },
+    landingPage: { type: mongoose.Schema.Types.ObjectId, ref: "LandingPage", default: null },
 
     items: { type: [orderItemSchema], required: true },
     shippingAddress: { type: shippingAddressSchema, required: true },
@@ -50,6 +56,8 @@ const orderSchema = new mongoose.Schema(
     // The coupon code that was used (copied, like the items) and the money it saved
     couponCode: { type: String },
     discount: { type: Number, default: 0 },
+    // Why there is a discount when it is not a coupon (e.g. a landing page combo discount)
+    discountLabel: { type: String },
     // Tax amount (from the shop settings at order time). Added to the total only when
     // taxInclusive is false; otherwise it is already inside the prices.
     tax: { type: Number, default: 0 },

@@ -25,3 +25,11 @@ exports.hasImageSignature = async (filePath) => {
     await handle.close();
   }
 };
+
+// Same check as hasImageSignature, but for a file that is in memory (multer memoryStorage).
+exports.hasImageSignatureBuffer = (buffer) => {
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng = buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const isWebp = buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP";
+  return isJpeg || isPng || isWebp;
+};

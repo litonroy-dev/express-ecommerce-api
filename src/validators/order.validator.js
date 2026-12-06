@@ -10,10 +10,18 @@ const shippingAddressSchema = z.object(addressFields);
 // The delivery address is EITHER typed in (shippingAddress) OR picked from the
 // address book (addressId), not both.
 // Body of POST /api/orders/track (public: order number + the email of the account that ordered)
-const trackOrderSchema = z.object({
-  orderNumber: z.string().trim().min(1, "Order number is required").max(40).toUpperCase(),
-  email: z.string().trim().toLowerCase().email("Enter a valid email"),
-});
+const trackOrderSchema = z
+  .object({
+    orderNumber: z.string().trim().min(1, "Order number is required").max(40).toUpperCase(),
+    // Customers with an account use their email. Guest (landing page) orders have no email,
+    // so they use the phone number they typed in the order form.
+    email: z.string().trim().toLowerCase().email("Enter a valid email").optional(),
+    phone: z.string().trim().regex(/^\+?\d{10,15}$/, "Invalid phone number").optional(),
+  })
+  .refine((data) => Boolean(data.email) !== Boolean(data.phone), {
+    message: "Enter either your email or your phone number",
+    path: ["email"],
+  });
 
 const createOrderSchema = z
   .object({

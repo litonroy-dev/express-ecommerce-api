@@ -4,7 +4,7 @@
 module.exports = function checkEnv() {
   const errors = [];
 
-  for (const name of ["MONGO_URI", "JWT_SECRET", "JWT_EXPIRES_IN"]) {
+  for (const name of ["MONGO_URI", "JWT_SECRET", "JWT_EXPIRES_IN", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"]) {
     if (!process.env[name]) errors.push(`${name} is missing in .env`);
   }
 

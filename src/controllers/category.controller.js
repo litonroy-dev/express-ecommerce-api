@@ -1,5 +1,3 @@
-const fs = require("fs/promises");
-const path = require("path");
 const Category = require("../models/Category");
 const Product = require("../models/Product");
 const {
@@ -8,8 +6,8 @@ const {
 } = require("../validators/category.validator");
 const sendValidationError = require("../utils/sendValidationError");
 const { slugify } = require("../utils/slug");
-const { removeFiles, hasImageSignature } = require("../utils/imageFile");
-const { CATEGORY_DIR, baseUrl } = require("../config/uploads");
+const { hasImageSignatureBuffer } = require("../utils/imageFile");
+const { uploadImage, deleteImageByUrl } = require("../utils/cloudinaryImage");
 
 // GET /api/categories  (public)
 // Few categories exist, so no pagination is needed.
@@ -81,27 +79,21 @@ exports.uploadCategoryImage = async (req, res) => {
 
   const category = await Category.findById(req.params.id);
   if (!category) {
-    await removeFiles([file]);
     return res.status(404).json({ success: false, message: "Category not found" });
   }
 
   // Verify real image signature (not just MIME type)
-  const isValid = await hasImageSignature(file.path);
-  if (!isValid) {
-    await removeFiles([file]);
+  if (!hasImageSignatureBuffer(file.buffer)) {
     return res.status(400).json({ success: false, message: "File is not a valid image" });
   }
 
-  // Delete old image file from disk if it was one of ours
-  if (category.image) {
-    const oldFilename = category.image.split("/uploads/categories/")[1];
-    if (oldFilename && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(oldFilename)) {
-      await fs.unlink(path.join(CATEGORY_DIR, oldFilename)).catch(() => {});
-    }
-  }
-
-  category.image = `${baseUrl()}/uploads/categories/${file.filename}`;
+  const oldImage = category.image;
+  const { url } = await uploadImage(file.buffer, "categories");
+  category.image = url;
   await category.save();
+
+  // Remove the replaced image only after the new one is saved
+  await deleteImageByUrl(oldImage);
 
   res.json({ success: true, category });
 };
@@ -117,13 +109,10 @@ exports.deleteCategoryImage = async (req, res) => {
     return res.status(404).json({ success: false, message: "This category has no image" });
   }
 
-  const filename = category.image.split("/uploads/categories/")[1];
-  if (filename && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)) {
-    await fs.unlink(path.join(CATEGORY_DIR, filename)).catch(() => {});
-  }
-
+  const oldImage = category.image;
   category.image = undefined;
   await category.save();
+  await deleteImageByUrl(oldImage);
 
   res.json({ success: true, category });
 };

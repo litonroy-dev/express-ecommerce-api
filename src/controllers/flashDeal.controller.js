@@ -1,8 +1,6 @@
-const fs = require("fs/promises");
-const path = require("path");
 const FlashDeal = require("../models/FlashDeal");
 const Product = require("../models/Product");
-const { BANNER_DIR } = require("../config/uploads");
+const { deleteImageByUrl } = require("../utils/cloudinaryImage");
 const {
   createFlashDealSchema,
   updateFlashDealSchema,
@@ -13,14 +11,8 @@ const { liveFilter, withDeals } = require("../utils/flashDeal");
 
 const notFound = (res) => res.status(404).json({ success: false, message: "Flash deal not found" });
 
-// Flash deal banners are uploaded with the banner image endpoint, so they live in the
-// same folder. Delete the file only if it is one of our own uploads.
-const removeOwnImage = async (url) => {
-  const filename = url?.split("/uploads/banners/")[1];
-  if (filename && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)) {
-    await fs.unlink(path.join(BANNER_DIR, filename)).catch(() => {});
-  }
-};
+// Flash deal banners are uploaded with the banner image endpoint; delete only our own images.
+const removeOwnImage = deleteImageByUrl;
 
 // Where is this deal in its life? Shown as a badge in the admin panel.
 const statusOf = (deal, now = new Date()) => {

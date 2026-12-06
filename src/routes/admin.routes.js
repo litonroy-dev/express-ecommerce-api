@@ -45,6 +45,7 @@ const {
 const { listAdmin: listBlogs, create: createBlog, update: updateBlog, remove: deleteBlog, uploadCover } = require("../controllers/blog.controller");
 const uploadBlogImage = require("../middlewares/uploadBlogImage");
 const uploadBannerImageMiddleware = require("../middlewares/uploadBannerImage");
+const landing = require("../controllers/landing.controller");
 const { listCash, getCash, createSettlement } = require("../controllers/cash.controller");
 const { protect, restrictTo } = require("../middlewares/auth");
 const validateObjectId = require("../middlewares/validateObjectId");
@@ -81,6 +82,13 @@ router.get("/pages", listAdminPages);
 router.post("/pages", createPage);
 router.patch("/pages/:id", validateObjectId, updatePage);
 router.delete("/pages/:id", validateObjectId, deletePage);
+
+// Landing pages (one-product sales pages)
+router.get("/landing-pages", landing.listAdmin);
+router.get("/landing-pages/:id", validateObjectId, landing.getAdmin);
+router.post("/landing-pages", landing.create);
+router.patch("/landing-pages/:id", validateObjectId, landing.update);
+router.delete("/landing-pages/:id", validateObjectId, landing.remove);
 router.get("/reviews", listAdminReviews);
 router.patch("/reviews/:id", validateObjectId, setReviewFeatured);
 router.get("/manual-reviews", listManualReviews);

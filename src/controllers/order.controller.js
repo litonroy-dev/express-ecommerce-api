@@ -6,6 +6,7 @@ const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const Address = require("../models/Address");
 const User = require("../models/User");
+const LandingPage = require("../models/LandingPage");
 const {
   trackOrderSchema,
   createOrderSchema,
@@ -14,6 +15,8 @@ const {
   listOrdersSchema,
   assignDeliverySchema,
 } = require("../validators/order.validator");
+const { landingOrderSchema } = require("../validators/landing.validator");
+const { bestTier, tierAmount, tierLabel } = require("../utils/landingDiscount");
 const sendValidationError = require("../utils/sendValidationError");
 const { isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2, quantityError } = require("../utils/quantity");
@@ -369,19 +372,25 @@ exports.listAllOrders = async (req, res) => {
   res.json({ success: true, orders, pagination: paginationInfo(page, limit, total) });
 };
 
-// POST /api/orders/track   (PUBLIC: order number + email of the account that placed it)
+// POST /api/orders/track   (PUBLIC: order number + the account email OR the order's phone number)
 // Returns only what a customer needs to follow the delivery, no phone or full address.
 // Wrong number and wrong email give the SAME 404, so nobody can find out which orders exist.
 exports.trackOrder = async (req, res) => {
   const result = trackOrderSchema.safeParse(req.body);
   if (!result.success) return sendValidationError(res, result.error);
-  const { orderNumber, email } = result.data;
+  const { orderNumber, email, phone } = result.data;
+
+  // "+8801711111111" and "01711111111" are the same phone: compare the last 10 digits
+  const lastDigits = (value) => String(value ?? "").replace(/\D/g, "").slice(-10);
 
   const order = await Order.findOne({ orderNumber }).populate("user", "email");
-  if (!order || !order.user || String(order.user.email).toLowerCase() !== email) {
+  const matches = order && (email
+    ? order.user && String(order.user.email).toLowerCase() === email
+    : lastDigits(order.shippingAddress?.phone) === lastDigits(phone));
+  if (!matches) {
     return res.status(404).json({
       success: false,
-      message: "We could not find an order with that number and email",
+      message: "We could not find an order with those details",
     });
   }
 
@@ -554,4 +563,101 @@ exports.assignDeliveryMan = async (req, res) => {
   }
 
   res.json({ success: true, order: updated });
+};
+
+// POST /api/landing/:slug/order   (PUBLIC guest checkout from a landing page, no login)
+// Same safety rules as createOrder: price and stock come from the products, never from
+// the client. The customer's name and phone are saved in shippingAddress, user stays null.
+exports.createLandingOrder = async (req, res) => {
+  const result = landingOrderSchema.safeParse(req.body);
+  if (!result.success) return sendValidationError(res, result.error);
+  const { fullName, phone, address, items, note } = result.data;
+
+  const landing = await LandingPage.findOne({ slug: req.params.slug, status: "published" });
+  if (!landing) return res.status(404).json({ success: false, message: "Page not found" });
+
+  const settings = await getSettings();
+  if (settings.maintenance.enabled) {
+    return res.status(503).json({ success: false, message: settings.maintenance.message });
+  }
+
+  // Only products of THIS page can be ordered. The same product + variant twice is added up.
+  const allowed = new Set(landing.products.map(String));
+  const wanted = new Map();
+  for (const item of items) {
+    if (!allowed.has(item.productId)) {
+      return res.status(400).json({ success: false, message: "One of the products is not sold on this page" });
+    }
+    const key = `${item.productId}:${item.variantId ?? ""}`;
+    const line = wanted.get(key);
+    if (line) line.quantity += item.quantity;
+    else wanted.set(key, { product: item.productId, variant: item.variantId ?? null, quantity: item.quantity });
+  }
+
+  const products = await Product.find({ _id: { $in: [...allowed] } });
+  const productById = new Map(products.map((p) => [p._id.toString(), p]));
+  const dealMap = await getDealMap(products.map((p) => p._id));
+  // Reuse the cart rules by describing the order as a cart
+  const { lines, problems } = buildOrderLines({ items: [...wanted.values()] }, productById, dealMap);
+  if (problems.length > 0) {
+    return res.status(409).json({ success: false, message: problems[0].message, problems });
+  }
+
+  const subtotal = round2(lines.reduce((sum, l) => sum + l.lineTotal, 0));
+  if (subtotal < settings.order.minOrderAmount) {
+    return res.status(400).json({
+      success: false,
+      message: `Minimum order amount is ${settings.order.minOrderAmount}`,
+    });
+  }
+  // Combo discount: the best tier for the total number of items (the server decides, never the client)
+  const itemCount = lines.reduce((sum, l) => sum + l.quantity, 0);
+  const tier = bestTier(landing.discountTiers, itemCount, subtotal);
+  const discount = tier ? tierAmount(tier, subtotal) : 0;
+  const { shippingFee, tax, taxInclusive, total } = calculateTotals(subtotal, discount, settings);
+
+  // Take the stock of every line first (atomic each). If one is short, give back what we took.
+  const reserved = [];
+  for (const line of lines) {
+    if (!(await reserveItem(line))) {
+      if (reserved.length) await restockItems(reserved);
+      return res.status(409).json({ success: false, message: `Sorry, "${line.name}" just went out of stock.` });
+    }
+    reserved.push(line);
+  }
+
+  let order;
+  try {
+    order = await Order.create({
+      orderNumber: makeOrderNumber(),
+      user: null,
+      source: "landing",
+      landingPage: landing._id,
+      items: lines,
+      shippingAddress: { fullName, phone, address },
+      paymentMethod: "cod",
+      note,
+      subtotal,
+      discount,
+      discountLabel: tier ? tierLabel(tier) : undefined,
+      tax,
+      taxInclusive,
+      shippingFee,
+      total,
+    });
+  } catch (err) {
+    await restockItems(reserved);
+    throw err;
+  }
+
+  // Only what the thank-you page needs (and what Facebook's Purchase event needs)
+  res.status(201).json({
+    success: true,
+    order: {
+      orderNumber: order.orderNumber,
+      total: order.total,
+      discount,
+      items: lines.map((l) => ({ productId: String(l.product), quantity: l.quantity })),
+    },
+  });
 };

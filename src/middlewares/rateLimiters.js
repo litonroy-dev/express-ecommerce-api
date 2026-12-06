@@ -81,3 +81,10 @@ exports.contactLimiter = createLimiter({
   limit: 5,
   message: "Too many contact requests, please try again later",
 });
+
+// Landing page orders have no login, so limit them per IP to stop spam and fake orders
+exports.landingOrderLimiter = createLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 15,
+  message: "Too many orders from this connection, please try again later",
+});

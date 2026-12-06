@@ -1,18 +1,10 @@
-const fs = require("fs/promises");
-const path = require("path");
 const Banner = require("../models/Banner");
-const { removeFiles, hasImageSignature } = require("../utils/imageFile");
-const { BANNER_DIR, baseUrl } = require("../config/uploads");
+const { hasImageSignatureBuffer } = require("../utils/imageFile");
+const { uploadImage, deleteImageByUrl } = require("../utils/cloudinaryImage");
 const { createBannerSchema, updateBannerSchema } = require("../validators/banner.validator");
 const sendValidationError = require("../utils/sendValidationError");
 
-// Delete a banner image file from disk, but only if it is one of our own uploads.
-const removeOwnImage = async (url) => {
-  const filename = url?.split("/uploads/banners/")[1];
-  if (filename && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)) {
-    await fs.unlink(path.join(BANNER_DIR, filename)).catch(() => {});
-  }
-};
+const removeOwnImage = deleteImageByUrl;
 
 const notFound = (res) => res.status(404).json({ success: false, message: "Banner not found" });
 
@@ -40,11 +32,11 @@ exports.uploadBannerImage = async (req, res) => {
   if (!file) {
     return res.status(400).json({ success: false, message: 'No image received. Use the form field "image"' });
   }
-  if (!(await hasImageSignature(file.path))) {
-    await removeFiles([file]);
+  if (!hasImageSignatureBuffer(file.buffer)) {
     return res.status(400).json({ success: false, message: "File is not a valid image" });
   }
-  res.status(201).json({ success: true, url: `${baseUrl()}/uploads/banners/${file.filename}` });
+  const { url } = await uploadImage(file.buffer, "banners");
+  res.status(201).json({ success: true, url });
 };
 
 // POST /api/admin/banners

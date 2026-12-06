@@ -1,17 +1,12 @@
-const fs = require("fs/promises");
-const path = require("path");
 const Blog = require("../models/Blog");
-const { BLOG_DIR, baseUrl } = require("../config/uploads");
-const { hasImageSignature, removeFiles } = require("../utils/imageFile");
+const { hasImageSignatureBuffer } = require("../utils/imageFile");
+const { uploadImage, deleteImageByUrl } = require("../utils/cloudinaryImage");
 const { slugify } = require("../utils/slug");
 const { sanitizeHtml } = require("../utils/sanitizeHtml");
 const { createBlogSchema, updateBlogSchema } = require("../validators/blog.validator");
 const sendValidationError = require("../utils/sendValidationError");
 
-const removeOwnImage = async (url) => {
-  const filename = url?.split("/uploads/blogs/")[1];
-  if (filename && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)) await fs.unlink(path.join(BLOG_DIR, filename)).catch(() => {});
-};
+const removeOwnImage = deleteImageByUrl;
 const publicFields = "title slug excerpt coverImage category tags author status metaTitle metaDescription focusKeyword metaKeywords canonicalUrl ogTitle ogDescription noIndex noFollow publishedAt createdAt updatedAt";
 
 exports.listPublished = async (req, res) => {
@@ -46,8 +41,9 @@ exports.listAdmin = async (req, res) => {
 
 exports.uploadCover = async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: 'Send an image in the "image" field' });
-  if (!(await hasImageSignature(req.file.path))) { await removeFiles([req.file]); return res.status(400).json({ success: false, message: "File is not a valid image" }); }
-  res.status(201).json({ success: true, url: `${baseUrl()}/uploads/blogs/${req.file.filename}` });
+  if (!hasImageSignatureBuffer(req.file.buffer)) return res.status(400).json({ success: false, message: "File is not a valid image" });
+  const { url } = await uploadImage(req.file.buffer, "blogs");
+  res.status(201).json({ success: true, url });
 };
 
 exports.create = async (req, res) => {

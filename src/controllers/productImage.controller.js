@@ -1,13 +1,12 @@
-const fs = require("fs/promises");
-const path = require("path");
 const Product = require("../models/Product");
-const { PRODUCT_DIR, MAX_IMAGES_PER_PRODUCT, baseUrl } = require("../config/uploads");
-const { removeFiles, hasImageSignature } = require("../utils/imageFile");
+const { MAX_IMAGES_PER_PRODUCT } = require("../config/uploads");
+const { hasImageSignatureBuffer } = require("../utils/imageFile");
+const { uploadImage, deleteImageByUrl } = require("../utils/cloudinaryImage");
 
 // POST /api/products/:id/images   (admin only)
 // Send as multipart/form-data, field name "images", up to 5 files.
-// By the time this function runs, multer has ALREADY saved the files to disk,
-// so every "return" below must delete them first (removeFiles).
+// multer keeps the files in memory (req.files[i].buffer); nothing is saved yet,
+// so the checks below can simply return. Only valid files are sent to Cloudinary.
 exports.uploadImages = async (req, res) => {
   const files = req.files ?? [];
 
@@ -19,41 +18,37 @@ exports.uploadImages = async (req, res) => {
 
   const product = await Product.findById(req.params.id);
   if (!product) {
-    await removeFiles(files);
     return res.status(404).json({ success: false, message: "Product not found" });
   }
 
-  // Make sure the files really are images (see hasImageSignature)
-  const checks = await Promise.all(files.map((file) => hasImageSignature(file.path)));
-  if (checks.includes(false)) {
-    await removeFiles(files);
+  // Make sure the files really are images (the browser's MIME type can be faked)
+  if (!files.every((file) => hasImageSignatureBuffer(file.buffer))) {
     return res
       .status(400)
       .json({ success: false, message: "One or more files are not valid images" });
   }
 
   if (product.images.length + files.length > MAX_IMAGES_PER_PRODUCT) {
-    await removeFiles(files);
     return res.status(400).json({
       success: false,
       message: `A product can have at most ${MAX_IMAGES_PER_PRODUCT} images (it has ${product.images.length})`,
     });
   }
 
-  // Save the public URLs, e.g. http://localhost:5000/uploads/products/9f2c...jpg
-  const urls = files.map((file) => `${baseUrl()}/uploads/products/${file.filename}`);
-  product.images.push(...urls);
+  // Upload to Cloudinary, then save the https URLs on the product
+  const uploaded = await Promise.all(files.map((file) => uploadImage(file.buffer, "products")));
+  product.images.push(...uploaded.map((image) => image.url));
   await product.save();
 
   res.status(201).json({ success: true, product });
 };
 
 // DELETE /api/products/:id/images/:filename   (admin only)
+// :filename is the last part of the image URL, e.g. 9f2c...e1.jpg
 exports.deleteImage = async (req, res) => {
   const { filename } = req.params;
 
-  // SECURITY: only accept names that look exactly like the ones WE generate
-  // (32 hex characters + extension). This blocks "../../.env" style attacks (path traversal).
+  // Only accept names that look exactly like the ones WE generate (32 hex characters + extension)
   if (!/^[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)) {
     return res.status(400).json({ success: false, message: "Invalid filename" });
   }
@@ -63,8 +58,7 @@ exports.deleteImage = async (req, res) => {
     return res.status(404).json({ success: false, message: "Product not found" });
   }
 
-  // Find this image in the product's list
-  const url = product.images.find((u) => u.endsWith(`/uploads/products/${filename}`));
+  const url = product.images.find((u) => u.endsWith(`/${filename}`));
   if (!url) {
     return res.status(404).json({ success: false, message: "Image not found on this product" });
   }
@@ -72,8 +66,7 @@ exports.deleteImage = async (req, res) => {
   product.images = product.images.filter((u) => u !== url);
   await product.save();
 
-  // Remove the file from disk too (ignore the error if it is already gone)
-  await fs.unlink(path.join(PRODUCT_DIR, filename)).catch(() => {});
+  await deleteImageByUrl(url);
 
   res.json({ success: true, product });
 };
