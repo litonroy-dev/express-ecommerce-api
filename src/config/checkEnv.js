@@ -17,10 +17,10 @@ module.exports = function checkEnv() {
     errors.push("CLIENT_URL is required in production (it is used for CORS)");
   }
 
-  // Without SMTP, reset emails are only printed in the terminal: fine for development,
+  // Without email settings, reset emails are only printed in the terminal: fine for development,
   // but in production customers would never receive them.
-  if (process.env.NODE_ENV === "production" && !process.env.SMTP_HOST) {
-    errors.push("SMTP_HOST (and SMTP_USER, SMTP_PASS, EMAIL_FROM) are required in production");
+  if (process.env.NODE_ENV === "production" && !process.env.SMTP_HOST && !process.env.BREVO_API_KEY) {
+    errors.push("Set BREVO_API_KEY and EMAIL_FROM, or SMTP_HOST, SMTP_USER, SMTP_PASS and EMAIL_FROM");
   }
 
   if (errors.length > 0) {

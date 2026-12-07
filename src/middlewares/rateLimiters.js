@@ -62,7 +62,7 @@ exports.changePasswordLimiter = createLimiter({
 // Register: 5 accounts per hour per IP stops bots from creating fake accounts
 exports.registerLimiter = createLimiter({
   windowMs: 60 * 60 * 1000, // 1 hour
-  limit: 5,
+  limit: 10,
   message: "Too many accounts created from this IP, please try again later",
 });
 
@@ -78,7 +78,7 @@ exports.trackOrderLimiter = createLimiter({
 // Contact form: limit automated submissions without blocking normal customers.
 exports.contactLimiter = createLimiter({
   windowMs: 60 * 60 * 1000,
-  limit: 5,
+  limit: 10,
   message: "Too many contact requests, please try again later",
 });
 
