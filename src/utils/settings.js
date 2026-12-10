@@ -31,6 +31,7 @@ exports.toPublicSettings = (s) => ({
   tagline: s.tagline,
   logo: s.logo,
   favicon: s.favicon,
+  shareImage: s.shareImage,
   contact: s.contact,
   social: s.social,
   currency: s.currency,

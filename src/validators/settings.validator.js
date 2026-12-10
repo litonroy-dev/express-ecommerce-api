@@ -15,6 +15,7 @@ const updateSettingsSchema = z
     tagline: text(200),
     logo: url,
     favicon: url,
+    shareImage: url,
 
     contact: z
       .object({

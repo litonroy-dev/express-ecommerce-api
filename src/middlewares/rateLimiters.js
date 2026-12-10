@@ -82,6 +82,13 @@ exports.contactLimiter = createLimiter({
   message: "Too many contact requests, please try again later",
 });
 
+// Offers sign-up (footer): a few tries per hour per IP, so the list cannot be filled with junk
+exports.subscribeLimiter = createLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  message: "Too many sign-up attempts, please try again later",
+});
+
 // Landing page orders have no login, so limit them per IP to stop spam and fake orders
 exports.landingOrderLimiter = createLimiter({
   windowMs: 60 * 60 * 1000,

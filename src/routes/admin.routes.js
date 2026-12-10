@@ -35,6 +35,7 @@ const {
 const { getAdminSettings, updateSettings } = require("../controllers/settings.controller");
 const { listAdminReviews, setReviewFeatured } = require("../controllers/adminReview.controller");
 const { listContactRequests } = require("../controllers/contact.controller");
+const { listSubscribers, deleteSubscriber, exportSubscribers } = require("../controllers/subscriber.controller");
 const { listAdminPages, createPage, updatePage, deletePage } = require("../controllers/page.controller");
 const {
   listManualReviews,
@@ -78,6 +79,9 @@ router.patch("/coupons/:id", validateObjectId, updateCoupon);
 router.delete("/coupons/:id", validateObjectId, deleteCoupon);
 
 router.get("/contact-requests", listContactRequests);
+router.get("/subscribers", listSubscribers);
+router.get("/subscribers/export", exportSubscribers);
+router.delete("/subscribers/:id", validateObjectId, deleteSubscriber);
 router.get("/pages", listAdminPages);
 router.post("/pages", createPage);
 router.patch("/pages/:id", validateObjectId, updatePage);

@@ -13,6 +13,7 @@ const settingsSchema = new mongoose.Schema(
     tagline: { type: String, default: "", trim: true },
     logo: { type: String, default: "" }, // image URL
     favicon: { type: String, default: "" },
+    shareImage: { type: String, default: "" }, // default picture when a page is shared (Facebook, WhatsApp...)
 
     // ---- Contact (footer / contact page) ----
     contact: {
