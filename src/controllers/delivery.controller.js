@@ -117,8 +117,8 @@ exports.updateMyDeliveryStatus = async (req, res) => {
 
   const changes = { status: newStatus };
   if (newStatus === "delivered") {
-    // Cash on delivery: the money is collected now
-    changes.paymentStatus = "paid";
+    // Cash on delivery: the money is collected now (online orders were paid already)
+    if (order.paymentMethod === "cod") changes.paymentStatus = "paid";
     changes.deliveredAt = new Date();
   }
   if (newStatus === "failed") changes.failReason = reason;

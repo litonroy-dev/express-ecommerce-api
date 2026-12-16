@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const UNITS = require("../constants/units");
-const { ORDER_STATUSES, PAYMENT_METHODS } = require("../constants/order");
+const { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } = require("../constants/order");
 
 // A line of the order. Unlike the cart, we COPY name, price, etc. into the order
 // ("snapshot"). Later the admin may change the price or delete the product,
@@ -66,7 +66,14 @@ const orderSchema = new mongoose.Schema(
     total: { type: Number, required: true }, // subtotal - discount (+ tax) + shippingFee
 
     paymentMethod: { type: String, enum: PAYMENT_METHODS, default: "cod" },
-    paymentStatus: { type: String, enum: ["pending", "paid"], default: "pending" },
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: "pending", index: true },
+    // Online payment only: the latest gateway transaction and when the money arrived
+    transactionId: { type: String },
+    gatewayValId: { type: String },
+    paidAt: { type: Date },
+    // Set by the admin when the money was sent back (paymentStatus "refunded")
+    refundedAt: { type: Date },
+    refundNote: { type: String, trim: true, maxlength: 300 }, // e.g. the refund reference from the gateway panel
 
     status: { type: String, enum: ORDER_STATUSES, default: "pending" },
 

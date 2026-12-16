@@ -23,6 +23,23 @@ module.exports = function checkEnv() {
     errors.push("Set BREVO_API_KEY and EMAIL_FROM, or SMTP_HOST, SMTP_USER, SMTP_PASS and EMAIL_FROM");
   }
 
+  // Online payment (SSLCommerz). Optional: without these, only cash on delivery works.
+  const sslVars = ["SSLCOMMERZ_STORE_ID", "SSLCOMMERZ_STORE_PASSWORD"];
+  if (sslVars.some((n) => process.env[n]) && !sslVars.every((n) => process.env[n])) {
+    errors.push("Set both SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD (or neither)");
+  }
+  if (process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_MOCK === "true") {
+    errors.push("SSLCOMMERZ_MOCK must not be true in production (it would let anyone fake a payment)");
+  }
+  if (process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_STORE_ID) {
+    if (process.env.SSLCOMMERZ_SANDBOX !== "false") {
+      errors.push("SSLCOMMERZ_SANDBOX must be false in production");
+    }
+    if (!process.env.BASE_URL || !process.env.BASE_URL.startsWith("https://")) {
+      errors.push("BASE_URL must be the public https URL of this API (SSLCommerz calls it back)");
+    }
+  }
+
   if (errors.length > 0) {
     console.error("Environment problems:\n - " + errors.join("\n - "));
     process.exit(1);

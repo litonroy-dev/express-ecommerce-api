@@ -25,8 +25,20 @@ exports.STATUS_FLOW = {
 // A customer may cancel only before the shop starts packing
 exports.CUSTOMER_CANCELLABLE = ["pending", "confirmed"];
 
-// Only cash on delivery for now. Online payment (bKash, card...) comes later.
-exports.PAYMENT_METHODS = ["cod"];
+// cod    = cash on delivery
+// online = paid through the SSLCommerz gateway (card, bKash, Nagad...)
+exports.PAYMENT_METHODS = ["cod", "online"];
+
+// pending        = not paid yet
+// paid           = money received
+// failed         = the last online attempt failed or was cancelled (customer can retry)
+// refund_pending = an online order that was paid, then cancelled: the admin must refund it
+// refunded       = the admin sent the money back (marked by hand, see markRefunded)
+exports.PAYMENT_STATUSES = ["pending", "paid", "failed", "refund_pending", "refunded"];
+
+// An online order that is still unpaid after this many minutes is cancelled
+// automatically and its stock goes back on the shelf.
+exports.ONLINE_PAYMENT_TIMEOUT_MIN = 30;
 
 // Delivery charge. Free when the cart total reaches FREE_SHIPPING_OVER.
 // (Amounts are in your shop's currency.)

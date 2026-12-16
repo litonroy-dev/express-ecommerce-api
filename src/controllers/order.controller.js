@@ -14,6 +14,7 @@ const {
   updateStatusSchema,
   listOrdersSchema,
   assignDeliverySchema,
+  refundSchema,
 } = require("../validators/order.validator");
 const { landingOrderSchema } = require("../validators/landing.validator");
 const { bestTier, tierAmount, tierLabel } = require("../utils/landingDiscount");
@@ -21,6 +22,8 @@ const sendValidationError = require("../utils/sendValidationError");
 const { isVisibleToCustomers } = require("../utils/productVisibility");
 const { round2, quantityError } = require("../utils/quantity");
 const { STATUS_FLOW, CUSTOMER_CANCELLABLE } = require("../constants/order");
+const { isConfigured } = require("../utils/sslcommerz");
+const { startPayment } = require("./payment.controller");
 const { getSettings } = require("../utils/settings");
 const { getSellable } = require("../utils/variant");
 const { normalizeUnit } = require("../utils/unit");
@@ -61,6 +64,15 @@ const restockItems = (items) =>
       },
     }))
   );
+
+exports.restockItems = restockItems;
+
+// An online order that was already paid and then cancelled needs a refund. We only flag it;
+// the admin sends the money back from the SSLCommerz panel.
+const flagRefund = (order) =>
+  order.paymentMethod === "online" && order.paymentStatus === "paid"
+    ? Order.updateOne({ _id: order._id, paymentStatus: "paid" }, { paymentStatus: "refund_pending" })
+    : null;
 
 // Takes stock for one order line. ONE atomic operation: the check "enough stock" and the
 // subtraction happen together. Returns false when the stock was not enough.
@@ -139,6 +151,9 @@ exports.createOrder = async (req, res) => {
   }
   if (!settings.order.paymentMethods.includes(result.data.paymentMethod)) {
     return res.status(400).json({ success: false, message: "This payment method is not available" });
+  }
+  if (result.data.paymentMethod === "online" && !isConfigured()) {
+    return res.status(503).json({ success: false, message: "Online payment is not available right now" });
   }
 
   // Step 0: where to deliver. Either typed in, or a saved address (must be MINE).
@@ -268,7 +283,18 @@ exports.createOrder = async (req, res) => {
   cart.items = [];
   await cart.save();
 
-  res.status(201).json({ success: true, order });
+  // Online payment: get the gateway page. If the gateway is down the order still exists
+  // (unpaid), and the customer can press "Pay now" again (POST /api/payments/init/:id).
+  let gatewayUrl = null;
+  if (order.paymentMethod === "online") {
+    try {
+      gatewayUrl = await startPayment(order, req.user);
+    } catch (err) {
+      console.error("Payment start failed:", err.message);
+    }
+  }
+
+  res.status(201).json({ success: true, order, gatewayUrl });
 };
 
 // POST /api/orders/preview   body: { couponCode? }
@@ -352,10 +378,12 @@ exports.listMyOrders = async (req, res) => {
 exports.listAllOrders = async (req, res) => {
   const result = listOrdersSchema.safeParse(req.query);
   if (!result.success) return sendValidationError(res, result.error);
-  const { page, limit, status, deliveryMan } = result.data;
+  const { page, limit, status, deliveryMan, paymentStatus, paymentMethod } = result.data;
 
   const filter = {};
   if (status) filter.status = status;
+  if (paymentStatus) filter.paymentStatus = paymentStatus;
+  if (paymentMethod) filter.paymentMethod = paymentMethod;
   if (deliveryMan === "none") filter.deliveryMan = null;
   else if (deliveryMan) filter.deliveryMan = deliveryMan;
 
@@ -463,6 +491,8 @@ exports.cancelOrder = async (req, res) => {
 
   await restockItems(order.items);
   await releaseCoupon(order.couponCode); // the customer may use the coupon again
+  await flagRefund(order);
+  if (order.paymentStatus === "paid" && order.paymentMethod === "online") order.paymentStatus = "refund_pending";
   res.json({ success: true, order });
 };
 
@@ -485,10 +515,15 @@ exports.updateOrderStatus = async (req, res) => {
     });
   }
 
+  // An online order must be paid before the shop starts working on it
+  if (order.paymentMethod === "online" && order.paymentStatus !== "paid" && newStatus !== "cancelled") {
+    return res.status(400).json({ success: false, message: "This online order is not paid yet" });
+  }
+
   const changes = { status: newStatus };
-  // Cash on delivery: the money is collected when the order is delivered
   if (newStatus === "delivered") {
-    changes.paymentStatus = "paid";
+    // Cash on delivery: the money is collected when the order is delivered
+    if (order.paymentMethod === "cod") changes.paymentStatus = "paid";
     changes.deliveredAt = new Date();
   }
 
@@ -511,9 +546,34 @@ exports.updateOrderStatus = async (req, res) => {
   if (newStatus === "cancelled") {
     await restockItems(updated.items);
     await releaseCoupon(updated.couponCode);
+    await flagRefund(updated);
+    if (updated.paymentStatus === "paid" && updated.paymentMethod === "online") updated.paymentStatus = "refund_pending";
   }
 
   res.json({ success: true, order: updated });
+};
+
+// PATCH /api/orders/:id/refund   (admin)   body: { note? }
+// The admin sent the money back from the SSLCommerz panel: record it.
+// Only an online order in "refund_pending" can be marked, and only once (ONE atomic update).
+exports.markRefunded = async (req, res) => {
+  const result = refundSchema.safeParse(req.body ?? {});
+  if (!result.success) return sendValidationError(res, result.error);
+
+  const order = await Order.findOneAndUpdate(
+    { _id: req.params.id, paymentMethod: "online", paymentStatus: "refund_pending" },
+    { paymentStatus: "refunded", refundedAt: new Date(), refundNote: result.data.note || undefined },
+    { returnDocument: "after" }
+  );
+
+  if (!order) {
+    const exists = await Order.exists({ _id: req.params.id });
+    return exists
+      ? res.status(409).json({ success: false, message: "This order is not waiting for a refund" })
+      : res.status(404).json({ success: false, message: "Order not found" });
+  }
+
+  res.json({ success: true, order });
 };
 
 // PATCH /api/orders/:id/assign   (admin)   body: { deliveryMan: "<userId>" | null }

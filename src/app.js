@@ -23,6 +23,7 @@ const subscriberRoutes = require("./routes/subscriber.routes");
 const pagesRoutes = require("./routes/page.routes");
 const landingRoutes = require("./routes/landing.routes");
 const deliveryRoutes = require("./routes/delivery.routes");
+const paymentRoutes = require("./routes/payment.routes");
 
 const app = express();
 
@@ -59,6 +60,8 @@ app.use(globalLimiter);
 // Read JSON from the request body -> available as req.body.
 // 100kb limit: allows rich-text product descriptions while protecting against huge payloads.
 app.use(express.json({ limit: "100kb" }));
+// SSLCommerz sends its callbacks as an HTML form (application/x-www-form-urlencoded)
+app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
 // Read cookies from the request -> available as req.cookies
 app.use(cookieParser());
@@ -77,6 +80,9 @@ app.use("/api/cart", cartRoutes);
 
 // Every route in order.routes.js starts with /api/orders
 app.use("/api/orders", orderRoutes);
+
+// Online payment (SSLCommerz): start a payment, and the gateway's callbacks
+app.use("/api/payments", paymentRoutes);
 
 // Every route in wishlist.routes.js starts with /api/wishlist
 app.use("/api/wishlist", wishlistRoutes);

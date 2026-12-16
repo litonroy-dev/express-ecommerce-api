@@ -66,7 +66,7 @@ const settingsSchema = new mongoose.Schema(
     // ---- Orders & payment ----
     order: {
       minOrderAmount: { type: Number, default: 0, min: 0 }, // subtotal needed to checkout
-      paymentMethods: { type: [{ type: String, enum: PAYMENT_METHODS }], default: PAYMENT_METHODS },
+      paymentMethods: { type: [{ type: String, enum: PAYMENT_METHODS }], default: ["cod"] },
     },
 
     // ---- Maintenance: while on, customers can browse but cannot place orders ----

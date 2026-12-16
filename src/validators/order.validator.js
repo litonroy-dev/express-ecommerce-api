@@ -1,5 +1,5 @@
 const { z } = require("zod");
-const { ORDER_STATUSES, PAYMENT_METHODS } = require("../constants/order");
+const { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } = require("../constants/order");
 const { addressFields } = require("./address.validator");
 const { objectId } = require("./common");
 
@@ -52,8 +52,16 @@ const listOrdersSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   status: z.enum(ORDER_STATUSES).optional(),
+  // admin only: e.g. paymentStatus=refund_pending to find the refunds still to do
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
   // admin only: a delivery man id, or "none" = orders nobody is assigned to
   deliveryMan: z.union([z.literal("none"), z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid id")]).optional(),
+});
+
+// Body of PATCH /api/orders/:id/refund  (admin)
+const refundSchema = z.object({
+  note: z.string().trim().max(300, "Note is too long").optional(),
 });
 
 // Body of PATCH /api/orders/:id/assign   { deliveryMan: "<userId>" }  (null = remove)
@@ -62,6 +70,7 @@ const assignDeliverySchema = z.object({
 });
 
 module.exports = {
+  refundSchema,
   trackOrderSchema,
   createOrderSchema,
   previewOrderSchema,
