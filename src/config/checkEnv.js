@@ -28,12 +28,18 @@ module.exports = function checkEnv() {
   if (sslVars.some((n) => process.env[n]) && !sslVars.every((n) => process.env[n])) {
     errors.push("Set both SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD (or neither)");
   }
-  if (process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_MOCK === "true") {
-    errors.push("SSLCOMMERZ_MOCK must not be true in production (it would let anyone fake a payment)");
+  // PAYMENT_TEST_MODE=true lets a deployed (production) server use SSLCOMMERZ_MOCK / sandbox
+  // for testing. Remove it (or set false) before real customers use the site.
+  const paymentTestMode = process.env.PAYMENT_TEST_MODE === "true";
+  if (paymentTestMode && process.env.NODE_ENV === "production") {
+    console.warn("WARNING: PAYMENT_TEST_MODE is on. Fake/sandbox payments are allowed. Turn it off for real customers.");
   }
-  if (process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_STORE_ID) {
+  if (!paymentTestMode && process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_MOCK === "true") {
+    errors.push("SSLCOMMERZ_MOCK must not be true in production (it would let anyone fake a payment). Set PAYMENT_TEST_MODE=true only for testing");
+  }
+  if (!paymentTestMode && process.env.NODE_ENV === "production" && process.env.SSLCOMMERZ_STORE_ID) {
     if (process.env.SSLCOMMERZ_SANDBOX !== "false") {
-      errors.push("SSLCOMMERZ_SANDBOX must be false in production");
+      errors.push("SSLCOMMERZ_SANDBOX must be false in production. Set PAYMENT_TEST_MODE=true only for testing");
     }
     if (!process.env.BASE_URL || !process.env.BASE_URL.startsWith("https://")) {
       errors.push("BASE_URL must be the public https URL of this API (SSLCommerz calls it back)");
